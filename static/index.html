@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClearWire — Wire Clearing Desk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #F6F4EF;
+      --surface-paper: #FFFFFF;
+      --surface-active: #ECE8DF;
+      --border-hairline: #DDD8CE;
+      --border-perforated: #C8C2B6;
+      --ink-primary: #121211;
+      --ink-secondary: #6E6A62;
+      --hw-charcoal: #161614;
+      --hw-ivory: #F5F3EE;
+      --hw-slot: #232320;
+      --cleared-ink: #14633B;
+      --cleared-wash: #E8F3EC;
+      --frozen-ink: #B8281D;
+      --frozen-wash: #FBECEB;
+      --amber-signal: #D97706;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .font-serif-display {
+      font-family: 'Newsreader', Georgia, serif;
+    }
+
+    .font-mono-tabular {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 52px Top Ledger Strip */
+    .top-ledger {
+      height: 52px;
+      border-bottom: 1px solid var(--border-hairline);
+      background: var(--bg-canvas);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .ledger-left, .ledger-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-mark {
+      font-family: 'Newsreader', Georgia, serif;
+      font-size: 21px;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+    }
+
+    .ws-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--ink-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .dot-6 {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .phone-line-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding-left: 14px;
+      border-left: 1px solid var(--border-hairline);
+      font-size: 12px;
+    }
+
+    .inline-btn {
+      background: transparent;
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-primary);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      padding: 2px 8px;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .inline-btn:hover {
+      background: var(--surface-active);
+      border-color: var(--ink-primary);
+    }
+
+    .text-action-btn {
+      background: transparent;
+      border: none;
+      color: var(--ink-secondary);
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 6px;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .text-action-btn:hover {
+      color: var(--ink-primary);
+    }
+
+    .test-keys-drawer {
+      background: var(--surface-paper);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 10px 20px;
+      display: none;
+    }
+
+    .test-keys-drawer.open {
+      display: block;
+    }
+
+    .test-keys-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 0;
+      border-bottom: 1px solid var(--border-hairline);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+    }
+
+    .test-keys-row:last-child {
+      border-bottom: none;
+    }
+
+    .ledger-counters {
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .mode-text {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-primary);
+      padding-left: 12px;
+      border-left: 1px solid var(--border-hairline);
+    }
+
+    /* Full-Height Split-Pane */
+    .split-desk {
+      display: grid;
+      grid-template-columns: 32% 68%;
+      min-height: calc(100vh - 52px);
+    }
+
+    /* Left Column: Flat Wire Queue */
+    .wire-queue-col {
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: var(--bg-canvas);
+    }
+
+    .section-kicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--ink-secondary);
+      padding: 14px 20px 10px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .wire-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .wire-row {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid var(--border-hairline);
+      border-left: 3px solid transparent;
+      padding: 16px 20px 16px 17px;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .wire-row:hover {
+      background: #EFECE4;
+    }
+
+    .wire-row.selected {
+      background: var(--surface-active);
+      border-left: 3px solid var(--ink-primary);
+    }
+
+    .wire-row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .wire-row-id {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    .wire-row-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .wire-row-mid {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-top: 6px;
+    }
+
+    .wire-row-vendor {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .wire-row-amount {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 14px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+    }
+
+    .wire-row-ref {
+      margin-top: 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    /* Docked Outbound Trigger */
+    .outbound-dock {
+      border-top: 1px solid var(--border-hairline);
+      padding: 18px 20px 20px;
+      background: var(--bg-canvas);
+    }
+
+    .dock-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .dock-title {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--ink-secondary);
+    }
+
+    .field-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 0.85fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 11px;
+      color: var(--ink-secondary);
+      margin-bottom: 4px;
+    }
+
+    .hairline-input {
+      width: 100%;
+      background: var(--surface-paper);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-primary);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      padding: 8px 10px;
+      outline: none;
+    }
+
+    .hairline-input:focus {
+      border-color: var(--ink-primary);
+    }
+
+    .solid-black-btn {
+      width: 100%;
+      background: var(--ink-primary);
+      color: var(--hw-ivory);
+      border: 1px solid var(--ink-primary);
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 14px;
+      cursor: pointer;
+      transition: opacity 0.12s ease;
+    }
+
+    .solid-black-btn:hover:not(:disabled) {
+      opacity: 0.88;
+    }
+
+    .solid-black-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .trigger-feedback {
+      margin-top: 8px;
+      min-height: 16px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    /* Right Column: Live Clearing Desk */
+    .clearing-desk-col {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-canvas);
+      min-width: 0;
+    }
+
+    /* Hero Wire Header */
+    .hero-wire-header {
+      padding: 24px 28px 20px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .hero-amount-row {
+      display: flex;
+      align-items: baseline;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .hero-amount {
+      font-family: 'Newsreader', Georgia, serif;
+      font-size: 46px;
+      font-weight: 500;
+      line-height: 1;
+      letter-spacing: -0.025em;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+    }
+
+    .hero-meta-vendor {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .hero-meta-sub {
+      margin-top: 4px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .rubber-seal {
+      border: 2px solid var(--ink-primary);
+      padding: 8px 16px;
+      text-align: right;
+      min-width: 158px;
+      background: var(--surface-paper);
+    }
+
+    .rubber-seal.seal-cleared {
+      border-color: var(--cleared-ink);
+      background: var(--cleared-wash);
+      color: var(--cleared-ink);
+    }
+
+    .rubber-seal.seal-frozen {
+      border-color: var(--frozen-ink);
+      background: var(--frozen-wash);
+      color: var(--frozen-ink);
+    }
+
+    .rubber-seal.seal-pending {
+      border-color: var(--ink-primary);
+      background: var(--surface-paper);
+      color: var(--ink-primary);
+    }
+
+    .seal-word {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .seal-reason {
+      margin-top: 2px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      opacity: 0.85;
+    }
+
+    /* Matte-Black Braun Acoustic Instrument Bar */
+    .braun-bar {
+      background: var(--hw-charcoal);
+      color: var(--hw-ivory);
+      padding: 14px 28px;
+      border-bottom: 1px solid #0B0B0A;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .braun-left {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .eq-ticks {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 18px;
+      width: 28px;
+    }
+
+    .eq-tick {
+      width: 3px;
+      height: 4px;
+      background: #6E6A62;
+      transition: height 0.15s ease, background 0.15s ease;
+    }
+
+    .eq-ticks.active .eq-tick {
+      background: #F5F3EE;
+      animation: eqPulse 0.9s ease-in-out infinite alternate;
+    }
+
+    .eq-ticks.active .eq-tick:nth-child(2) { animation-delay: 0.15s; }
+    .eq-ticks.active .eq-tick:nth-child(3) { animation-delay: 0.3s; }
+    .eq-ticks.active .eq-tick:nth-child(4) { animation-delay: 0.45s; }
+    .eq-ticks.active .eq-tick:nth-child(5) { animation-delay: 0.2s; }
+
+    @keyframes eqPulse {
+      from { height: 4px; }
+      to { height: 17px; }
+    }
+
+    .step-strip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+    }
+
+    .hw-step {
+      color: #6E6A62;
+      padding: 2px 0;
+      border-bottom: 2px solid transparent;
+    }
+
+    .hw-step.active {
+      color: var(--hw-ivory);
+      border-bottom-color: var(--hw-ivory);
+    }
+
+    .hw-step.done {
+      color: #6EE7B7;
+      border-bottom-color: #14633B;
+    }
+
+    .hw-step.failed {
+      color: #FCA5A5;
+      border-bottom-color: var(--frozen-ink);
+    }
+
+    .hw-sep {
+      color: #46443E;
+    }
+
+    .braun-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .dtmf-rack {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hw-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #8C887E;
+    }
+
+    .led-slots {
+      display: inline-flex;
+      gap: 5px;
+    }
+
+    .led-slot {
+      width: 22px;
+      height: 24px;
+      background: var(--hw-slot);
+      border: 1px solid #353430;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 14px;
+      color: #4A4842;
+    }
+
+    .led-slot.lit {
+      color: var(--hw-ivory);
+      border-color: #6E6A62;
+    }
+
+    .led-slot.verified {
+      color: #6EE7B7;
+      border-color: #14633B;
+    }
+
+    .ttft-readout {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      color: var(--hw-ivory);
+      padding-left: 14px;
+      border-left: 1px solid #2F2E2A;
+    }
+
+    .barge-lamp {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      padding: 4px 8px;
+      border: 1px solid #353430;
+      color: #6E6A62;
+      background: var(--hw-slot);
+      transition: all 0.15s ease;
+    }
+
+    .barge-lamp.lit {
+      border-color: var(--amber-signal);
+      background: var(--amber-signal);
+      color: #121211;
+    }
+
+    /* Timecoded Courtroom / Aviation Transcript */
+    .transcript-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 250px;
+    }
+
+    .transcript-feed {
+      flex: 1;
+      overflow-y: auto;
+      max-height: 360px;
+    }
+
+    .tx-row {
+      display: grid;
+      grid-template-columns: 74px 124px 1fr;
+      gap: 14px;
+      padding: 11px 28px;
+      border-bottom: 1px solid var(--border-hairline);
+      border-left: 3px solid transparent;
+      font-size: 13px;
+      line-height: 1.5;
+      align-items: baseline;
+    }
+
+    .tx-row.tx-alert {
+      border-left: 3px solid var(--frozen-ink);
+      background: var(--frozen-wash);
+    }
+
+    .tx-row.tx-interrupt {
+      border-left: 3px solid var(--amber-signal);
+      background: #FEF6E8;
+    }
+
+    .tx-row.tx-cleared {
+      border-left: 3px solid var(--cleared-ink);
+      background: var(--cleared-wash);
+    }
+
+    .tx-time {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    .tx-speaker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: var(--ink-primary);
+    }
+
+    .tx-speaker.spk-alert { color: var(--frozen-ink); }
+    .tx-speaker.spk-amber { color: var(--amber-signal); }
+    .tx-speaker.spk-cleared { color: var(--cleared-ink); }
+    .tx-speaker.spk-muted { color: var(--ink-secondary); }
+
+    .tx-text {
+      color: var(--ink-primary);
+      word-break: break-word;
+    }
+
+    .tx-empty {
+      padding: 28px;
+      font-size: 13px;
+      color: var(--ink-secondary);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    /* Bottom Perforated Cryptographic Clearing Slip */
+    .clearing-slip {
+      background: var(--surface-paper);
+      border-top: 1px dashed var(--border-perforated);
+      padding: 20px 28px 24px;
+    }
+
+    .slip-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .slip-kicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--ink-secondary);
+    }
+
+    .slip-status-line {
+      margin-top: 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .slip-grid {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-hairline);
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .slip-cell-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-secondary);
+    }
+
+    .slip-cell-val {
+      margin-top: 4px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      color: var(--ink-primary);
+      word-break: normal;
+      overflow-wrap: break-word;
+    }
+
+    .slip-cell-val.is-hash {
+      overflow-wrap: anywhere;
+    }
+
+    .slip-sms-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--ink-secondary);
+      word-break: normal;
+      overflow-wrap: break-word;
+    }
+
+    @media (max-width: 960px) {
+      .split-desk {
+        grid-template-columns: 1fr;
+      }
+      .wire-queue-col {
+        border-right: none;
+        border-bottom: 1px solid var(--border-hairline);
+      }
+      .slip-grid {
+        grid-template-columns: 1fr;
+      }
+      .tx-row {
+        grid-template-columns: 64px 104px 1fr;
+        padding: 10px 18px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 52px Top Ledger Strip -->
+  <header class="top-ledger">
+    <div class="ledger-left">
+      <span class="brand-mark">ClearWire</span>
+      <span id="mode-status" class="ws-indicator">
+        <span id="mode-dot" class="dot-6" style="background: #D97706;"></span>
+        <span id="mode-label">SANDBOX MODE</span>
+      </span>
+      <div class="phone-line-group">
+        <span style="color: var(--ink-secondary);">Line</span>
+        <span id="inbound-number" class="font-mono-tabular" style="font-weight: 600;">+1 (401) 586-1535</span>
+        <button id="copy-phone-btn" type="button" data-e164="+14015861535" class="inline-btn">Copy</button>
+      </div>
+    </div>
+
+    <div class="ledger-right">
+      <span id="ledger-counters" class="ledger-counters tabular-nums">3 Pending · 0 Cleared · 0 Frozen</span>
+      <button id="test-keys-btn" type="button" class="inline-btn">Test Keys</button>
+      <button id="reset-demo-btn" type="button" class="text-action-btn">Reset Demo</button>
+    </div>
+  </header>
+
+  <!-- Editorial Split-Pane Workspace -->
+  <main class="split-desk">
+
+    <!-- Left Column (~32%): Flat Wire Queue + Docked Outbound Trigger -->
+    <aside class="wire-queue-col">
+      <div>
+        <div class="section-kicker">
+          <span>Wire Queue</span>
+          <span id="queue-pending-count">3 PENDING WIRES</span>
+        </div>
+        <div id="test-keys-drawer" class="test-keys-drawer" aria-hidden="true">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-secondary); margin-bottom: 6px;">
+            Verification Reference Keys
+          </div>
+          <div id="test-keys-list"></div>
+        </div>
+        <div id="payout-list" class="wire-list"></div>
+      </div>
+
+      <div class="outbound-dock">
+        <div class="dock-header">
+          <span class="dock-title">Outbound Verification Call</span>
+          <span id="dock-selected-id" class="font-mono-tabular" style="font-size: 11px; color: var(--ink-primary); font-weight: 600;">INV-8841</span>
+        </div>
+        <form id="trigger-form">
+          <div class="field-grid">
+            <div>
+              <label for="phone-input" class="field-label">Phone (E.164)</label>
+              <input id="phone-input" type="text" value="+14155550199" placeholder="+14155550199" class="hairline-input" />
+            </div>
+            <div>
+              <label for="passcode-input" class="field-label">Judge Passcode</label>
+              <input id="passcode-input" type="password" value="2027" placeholder="2027" class="hairline-input" />
+            </div>
+          </div>
+          <button id="call-btn" type="submit" class="solid-black-btn">Verify Payout by Call</button>
+          <div id="trigger-feedback" class="trigger-feedback"></div>
+        </form>
+      </div>
+    </aside>
+
+    <!-- Right Column (~68%): Live Clearing Desk -->
+    <section class="clearing-desk-col">
+
+      <!-- Hero Wire Header -->
+      <div class="hero-wire-header">
+        <div class="hero-amount-row">
+          <div id="hero-amount" class="hero-amount">$18,500.00</div>
+          <div>
+            <div id="hero-vendor" class="hero-meta-vendor">Northstar Logistics</div>
+            <div id="hero-sub" class="hero-meta-sub">INV-8841 · No active call session</div>
+          </div>
+        </div>
+
+        <div id="rubber-seal" class="rubber-seal seal-pending">
+          <div id="seal-word" class="seal-word">PENDING</div>
+          <div id="seal-reason" class="seal-reason">AWAITING VERIFICATION</div>
+        </div>
+      </div>
+
+      <!-- Matte-Black Braun Acoustic Instrument Bar -->
+      <div class="braun-bar">
+        <div class="braun-left">
+          <div id="eq-ticks" class="eq-ticks" aria-hidden="true">
+            <span class="eq-tick"></span>
+            <span class="eq-tick"></span>
+            <span class="eq-tick"></span>
+            <span class="eq-tick"></span>
+            <span class="eq-tick"></span>
+          </div>
+
+          <div class="step-strip">
+            <span id="step-dial" class="hw-step">01 DIAL</span>
+            <span class="hw-sep">→</span>
+            <span id="step-pin" class="hw-step">02 KEYPAD PIN</span>
+            <span class="hw-sep">→</span>
+            <span id="step-bank" class="hw-step">03 BANK LAST-4</span>
+            <span class="hw-sep">→</span>
+            <span id="step-seal" class="hw-step">04 SEAL</span>
+          </div>
+        </div>
+
+        <div class="braun-right">
+          <div class="dtmf-rack">
+            <span class="hw-label">DTMF</span>
+            <div id="led-slots" class="led-slots">
+              <span class="led-slot">·</span>
+              <span class="led-slot">·</span>
+              <span class="led-slot">·</span>
+              <span class="led-slot">·</span>
+            </div>
+          </div>
+
+          <div id="ttft-readout" class="ttft-readout">TTFT -- ms</div>
+          <div id="barge-lamp" class="barge-lamp">[INTERRUPTED]</div>
+        </div>
+      </div>
+
+      <!-- Timecoded Courtroom / Aviation Transcript -->
+      <div class="transcript-section">
+        <div class="section-kicker" style="padding: 12px 28px 10px;">
+          <span>Verification Transcript &amp; Rule Ledger</span>
+          <span id="tx-invoice-tag">INV-8841</span>
+        </div>
+        <div id="transcript-feed" class="transcript-feed"></div>
+      </div>
+
+      <!-- Bottom Perforated Audit Receipt -->
+      <div class="clearing-slip">
+        <div class="slip-top">
+          <div>
+            <div class="slip-kicker">AUDIT RECEIPT</div>
+            <div id="slip-headline" class="slip-status-line">AWAITING ATTESTATION — READY TO SEAL</div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span id="slip-code" class="font-mono-tabular" style="font-size: 13px; font-weight: 600; color: var(--ink-primary);">———— ———— ———— ————</span>
+            <button id="copy-hash-btn" type="button" class="inline-btn" disabled>Copy Hash</button>
+          </div>
+        </div>
+
+        <div class="slip-grid">
+          <div>
+            <div class="slip-cell-label">Verification Outcome</div>
+            <div id="slip-reason" class="slip-cell-val">PENDING</div>
+          </div>
+          <div>
+            <div class="slip-cell-label">SHA-256 Receipt ID</div>
+            <div id="slip-hash" class="slip-cell-val">Computed deterministically upon call resolution</div>
+          </div>
+          <div>
+            <div class="slip-cell-label">Sealed At (UTC)</div>
+            <div id="slip-timestamp" class="slip-cell-val">—</div>
+          </div>
+        </div>
+
+        <div id="slip-sms-box" class="slip-sms-box">
+          SMS Confirmation: Will dispatch automatically once PIN and bank checks resolve.
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      payouts: [],
+      events: [],
+      selectedId: 'INV-8841',
+      activeCall: false,
+      dryRunTwilio: true,
+      wsConnected: false,
+      dtmfByPayout: {},
+      latencyByPayout: {},
+      ws: null,
+    };
+
+    function clearTriggerFeedback() {
+      const fb = document.getElementById('trigger-feedback');
+      if (fb) fb.textContent = '';
+    }
+
+    function renderModeStatus() {
+      const dot = document.getElementById('mode-dot');
+      const label = document.getElementById('mode-label');
+      if (!state.wsConnected) {
+        dot.style.background = '#B8281D';
+        label.textContent = 'RECONNECTING';
+        return;
+      }
+      if (state.dryRunTwilio) {
+        dot.style.background = '#D97706';
+        label.textContent = 'SANDBOX MODE';
+      } else {
+        dot.style.background = '#14633B';
+        label.textContent = 'LIVE LINE';
+      }
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text == null ? '' : String(text);
+      return div.innerHTML;
+    }
+
+    function formatUsPhone(phone) {
+      const match = /^\+1(\d{3})(\d{3})(\d{4})$/.exec((phone || '').trim());
+      if (!match) return phone || '+1 (401) 586-1535';
+      return `+1 (${match[1]}) ${match[2]}-${match[3]}`;
+    }
+
+    function selectedPayout() {
+      return state.payouts.find(p => p.id === state.selectedId) || state.payouts[0] || null;
+    }
+
+    function syncLatencyFromEvents() {
+      const next = {};
+      state.events.forEach(ev => {
+        if (ev.payout_id && ev.meta && typeof ev.meta.ttft_ms === 'number') {
+          next[ev.payout_id] = ev.meta.ttft_ms;
+        }
+      });
+      state.latencyByPayout = next;
+    }
+
+    function formatRelativeTimecode(createdAtIso, baseEpochMs) {
+      if (!createdAtIso) return '[00:00]';
+      const ts = Date.parse(createdAtIso);
+      if (Number.isNaN(ts) || !baseEpochMs) return `[${createdAtIso.slice(11, 19)}]`;
+      const diffSec = Math.max(0, Math.floor((ts - baseEpochMs) / 1000));
+      const mm = String(Math.floor(diffSec / 60)).padStart(2, '0');
+      const ss = String(diffSec % 60).padStart(2, '0');
+      return `[${mm}:${ss}]`;
+    }
+
+    function renderTopCounters() {
+      const pending = state.payouts.filter(p => !['APPROVED', 'FROZEN'].includes(p.status)).length;
+      const cleared = state.payouts.filter(p => p.status === 'APPROVED').length;
+      const frozen = state.payouts.filter(p => p.status === 'FROZEN').length;
+      document.getElementById('ledger-counters').textContent =
+        `${pending} Pending · ${cleared} Cleared · ${frozen} Frozen`;
+      document.getElementById('queue-pending-count').textContent =
+        `${pending} PENDING ${pending === 1 ? 'WIRE' : 'WIRES'}`;
+    }
+
+    function renderTestKeys() {
+      const container = document.getElementById('test-keys-list');
+      if (!container) return;
+      container.innerHTML = '';
+      state.payouts.forEach(p => {
+        const row = document.createElement('div');
+        row.className = 'test-keys-row';
+        row.innerHTML = `
+          <span>${escapeHtml(p.id)} · ${escapeHtml(p.vendor_name.split(' ')[0])}</span>
+          <span>PIN <strong>${escapeHtml(p.expected_pin)}</strong> · Bank <strong>${escapeHtml(p.expected_bank_last4)}</strong></span>
+        `;
+        container.appendChild(row);
+      });
+    }
+
+    function renderQueue() {
+      const list = document.getElementById('payout-list');
+      list.innerHTML = '';
+
+      state.payouts.forEach(p => {
+        const isSelected = p.id === state.selectedId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `wire-row${isSelected ? ' selected' : ''}`;
+        btn.onclick = () => {
+          if (state.selectedId !== p.id) {
+            clearTriggerFeedback();
+          }
+          state.selectedId = p.id;
+          renderAll();
+        };
+
+        let statusText = 'Pending';
+        let dotColor = '#6E6A62';
+        let statusColor = '#6E6A62';
+        if (p.status === 'APPROVED') {
+          statusText = 'Cleared';
+          dotColor = '#14633B';
+          statusColor = '#14633B';
+        } else if (p.status === 'FROZEN') {
+          statusText = 'Frozen';
+          dotColor = '#B8281D';
+          statusColor = '#B8281D';
+        } else if (['CALLING', 'COLLECTING_PIN', 'VERIFYING_BANK'].includes(p.status)) {
+          statusText = 'In Call';
+          dotColor = '#D97706';
+          statusColor = '#121211';
+        }
+
+        btn.innerHTML = `
+          <div class="wire-row-top">
+            <span class="wire-row-id">${escapeHtml(p.id)}</span>
+            <span class="wire-row-status" style="color: ${statusColor};">
+              <span class="dot-6" style="background: ${dotColor};"></span>
+              <span>${escapeHtml(statusText)}</span>
+            </span>
+          </div>
+          <div class="wire-row-mid">
+            <span class="wire-row-vendor">${escapeHtml(p.vendor_name)}</span>
+            <span class="wire-row-amount">${escapeHtml(p.amount_display)}</span>
+          </div>
+          <div class="wire-row-ref">PIN •••• · Bank ••••</div>
+        `;
+        list.appendChild(btn);
+      });
+    }
+
+    function renderDesk() {
+      const p = selectedPayout();
+      if (!p) return;
+
+      document.getElementById('dock-selected-id').textContent = p.id;
+      document.getElementById('tx-invoice-tag').textContent = p.id;
+      document.getElementById('call-btn').disabled = p.status === 'APPROVED' || p.status === 'FROZEN';
+
+      // Hero header
+      document.getElementById('hero-amount').textContent = p.amount_display;
+      document.getElementById('hero-vendor').textContent = p.vendor_name;
+      document.getElementById('hero-sub').textContent = p.call_sid
+        ? `${p.id} · Call ${p.call_sid}`
+        : `${p.id} · No active call session`;
+
+      // Rubber stamp seal
+      const seal = document.getElementById('rubber-seal');
+      const sealWord = document.getElementById('seal-word');
+      const sealReason = document.getElementById('seal-reason');
+
+      if (p.status === 'APPROVED') {
+        seal.className = 'rubber-seal seal-cleared';
+        sealWord.textContent = 'CLEARED';
+        sealReason.textContent = p.decision_reason || 'VERIFIED';
+      } else if (p.status === 'FROZEN') {
+        seal.className = 'rubber-seal seal-frozen';
+        sealWord.textContent = 'FROZEN';
+        sealReason.textContent = p.decision_reason || 'BLOCKED';
+      } else if (['CALLING', 'COLLECTING_PIN', 'VERIFYING_BANK'].includes(p.status)) {
+        seal.className = 'rubber-seal seal-pending';
+        sealWord.textContent = 'IN CALL';
+        sealReason.textContent = p.status;
+      } else {
+        seal.className = 'rubber-seal seal-pending';
+        sealWord.textContent = 'PENDING';
+        sealReason.textContent = 'AWAITING VERIFICATION';
+      }
+
+      // Matte-black acoustic bar
+      const inCall = ['CALLING', 'COLLECTING_PIN', 'VERIFYING_BANK'].includes(p.status) || state.activeCall;
+      document.getElementById('eq-ticks').className = `eq-ticks${inCall ? ' active' : ''}`;
+
+      const steps = {
+        dial: document.getElementById('step-dial'),
+        pin: document.getElementById('step-pin'),
+        bank: document.getElementById('step-bank'),
+        seal: document.getElementById('step-seal'),
+      };
+      Object.values(steps).forEach(el => { el.className = 'hw-step'; });
+
+      if (p.status === 'CALLING') {
+        steps.dial.className = 'hw-step active';
+      } else if (p.status === 'COLLECTING_PIN') {
+        steps.dial.className = 'hw-step done';
+        steps.pin.className = 'hw-step active';
+      } else if (p.status === 'VERIFYING_BANK') {
+        steps.dial.className = 'hw-step done';
+        steps.pin.className = 'hw-step done';
+        steps.bank.className = 'hw-step active';
+      } else if (p.status === 'APPROVED') {
+        steps.dial.className = 'hw-step done';
+        steps.pin.className = 'hw-step done';
+        steps.bank.className = 'hw-step done';
+        steps.seal.className = 'hw-step done';
+      } else if (p.status === 'FROZEN') {
+        steps.dial.className = 'hw-step done';
+        steps.pin.className = p.pin_ok ? 'hw-step done' : 'hw-step failed';
+        if (p.pin_ok) steps.bank.className = 'hw-step failed';
+        steps.seal.className = 'hw-step failed';
+      }
+
+      // Tactile DTMF LED slots
+      const ledSlots = document.getElementById('led-slots').children;
+      const litCount = p.pin_ok ? 4 : (state.dtmfByPayout[p.id] || 0);
+      for (let i = 0; i < 4; i++) {
+        const slot = ledSlots[i];
+        if (p.pin_ok) {
+          slot.textContent = '•';
+          slot.className = 'led-slot verified';
+        } else if (i < litCount) {
+          slot.textContent = '•';
+          slot.className = 'led-slot lit';
+        } else {
+          slot.textContent = '·';
+          slot.className = 'led-slot';
+        }
+      }
+
+      // Per-invoice TTFT readout
+      const invoiceTtft = state.latencyByPayout[p.id];
+      document.getElementById('ttft-readout').textContent =
+        typeof invoiceTtft === 'number' ? `TTFT ${invoiceTtft} ms` : 'TTFT -- ms';
+
+      // Braun-amber [INTERRUPTED] barge-in lamp
+      const hasInterrupt = state.events.some(
+        ev => ev.payout_id === p.id && ev.event_type === 'INTERRUPTED'
+      );
+      document.getElementById('barge-lamp').className = `barge-lamp${hasInterrupt ? ' lit' : ''}`;
+
+      // Perforated Cryptographic Clearing Slip
+      const slipHeadline = document.getElementById('slip-headline');
+      const slipCode = document.getElementById('slip-code');
+      const copyHashBtn = document.getElementById('copy-hash-btn');
+      const slipReason = document.getElementById('slip-reason');
+      const slipHash = document.getElementById('slip-hash');
+      const slipTimestamp = document.getElementById('slip-timestamp');
+      const slipSms = document.getElementById('slip-sms-box');
+
+      if (p.status === 'APPROVED' || p.status === 'FROZEN') {
+        slipHeadline.textContent = p.status === 'APPROVED'
+          ? `ATTESTED & CLEARED — ${p.id}`
+          : `ATTESTED & FROZEN — ${p.id}`;
+        slipHeadline.style.color = p.status === 'APPROVED' ? 'var(--cleared-ink)' : 'var(--frozen-ink)';
+        slipCode.textContent = p.receipt_code || '—';
+        copyHashBtn.disabled = !p.receipt_hash && !p.receipt_code;
+        slipReason.textContent = p.decision_reason || 'RESOLVED';
+        slipHash.className = 'slip-cell-val is-hash';
+        slipHash.textContent = p.receipt_hash || '—';
+        slipTimestamp.textContent = p.decided_at_utc || '—';
+        slipSms.textContent = p.sms_body
+          ? `SMS Confirmation (${p.sms_status || 'LOGGED'}): ${p.sms_body}`
+          : `SMS Confirmation: ${p.sms_status || 'Pending'}`;
+      } else {
+        slipHeadline.textContent = 'AWAITING ATTESTATION — READY TO SEAL';
+        slipHeadline.style.color = 'var(--ink-primary)';
+        slipCode.textContent = '———— ———— ———— ————';
+        copyHashBtn.disabled = true;
+        slipReason.textContent = p.status;
+        slipHash.className = 'slip-cell-val';
+        slipHash.textContent = 'Computed deterministically upon call resolution';
+        slipTimestamp.textContent = '—';
+        slipSms.textContent = 'SMS Confirmation: Will dispatch automatically once PIN and bank checks resolve.';
+      }
+    }
+
+    function renderTranscript() {
+      const feed = document.getElementById('transcript-feed');
+      const filtered = state.events.filter(ev => ev.payout_id === state.selectedId);
+
+      if (filtered.length === 0) {
+        feed.innerHTML = `
+          <div class="tx-empty">
+            No call events recorded for <span class="font-mono-tabular">${escapeHtml(state.selectedId)}</span> yet.
+            Click "Verify Payout by Call" to place a verification call.
+          </div>
+        `;
+        return;
+      }
+
+      const firstEpoch = Date.parse(filtered[0].created_at_utc || '');
+      const baseEpochMs = Number.isNaN(firstEpoch) ? null : firstEpoch;
+
+      feed.innerHTML = '';
+      filtered.forEach(ev => {
+        const row = document.createElement('div');
+        let rowCls = 'tx-row';
+        let speaker = ev.event_type;
+        let spkCls = 'tx-speaker';
+
+        if (ev.event_type === 'AGENT') {
+          speaker = 'CLEARWIRE';
+        } else if (ev.event_type === 'CALLER') {
+          speaker = 'CALLER';
+          spkCls = 'tx-speaker spk-muted';
+        } else if (ev.event_type === 'DTMF') {
+          speaker = 'KEYPAD DTMF';
+        } else if (ev.event_type === 'INTERRUPTED') {
+          speaker = '[INTERRUPTED]';
+          rowCls = 'tx-row tx-interrupt';
+          spkCls = 'tx-speaker spk-amber';
+        } else if (ev.event_type === 'SECURITY' || ev.event_type === 'ERROR') {
+          speaker = 'RULE ENGINE';
+          rowCls = 'tx-row tx-alert';
+          spkCls = 'tx-speaker spk-alert';
+        } else if (ev.event_type === 'DECISION') {
+          const isApproved = ev.meta && ev.meta.status === 'APPROVED';
+          speaker = 'RULE ENGINE';
+          rowCls = isApproved ? 'tx-row tx-cleared' : 'tx-row tx-alert';
+          spkCls = isApproved ? 'tx-speaker spk-cleared' : 'tx-speaker spk-alert';
+        } else if (ev.event_type === 'SMS') {
+          speaker = 'SMS RECEIPT';
+          spkCls = 'tx-speaker spk-muted';
+        } else if (ev.event_type === 'STATE_CHANGE' || ev.event_type === 'CALL') {
+          speaker = 'LINE';
+          spkCls = 'tx-speaker spk-muted';
+        }
+
+        const timecode = formatRelativeTimecode(ev.created_at_utc, baseEpochMs);
+        row.className = rowCls;
+        row.innerHTML = `
+          <span class="tx-time">${escapeHtml(timecode)}</span>
+          <span class="${spkCls}">${escapeHtml(speaker)}</span>
+          <span class="tx-text">${escapeHtml(ev.message)}</span>
+        `;
+        feed.appendChild(row);
+      });
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function renderAll() {
+      renderModeStatus();
+      renderTopCounters();
+      renderTestKeys();
+      renderQueue();
+      renderDesk();
+      renderTranscript();
+    }
+
+    async function loadInitialState() {
+      const res = await fetch('/api/state');
+      const data = await res.json();
+      state.payouts = data.payouts || [];
+      state.events = data.events || [];
+      state.dryRunTwilio = Boolean(data.dry_run_twilio);
+      if (data.twilio_phone_number) {
+        document.getElementById('copy-phone-btn').dataset.e164 = data.twilio_phone_number;
+        document.getElementById('inbound-number').textContent = formatUsPhone(data.twilio_phone_number);
+      }
+      syncLatencyFromEvents();
+      renderAll();
+    }
+
+    function connectWebSocket() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}/ws/dashboard`);
+      state.ws = ws;
+
+      ws.onopen = () => {
+        state.wsConnected = true;
+        renderModeStatus();
+      };
+
+      ws.onclose = () => {
+        state.wsConnected = false;
+        renderModeStatus();
+        setTimeout(connectWebSocket, 1500);
+      };
+
+      ws.onmessage = (msg) => {
+        const payload = JSON.parse(msg.data);
+        if (payload.type === 'full_state') {
+          state.payouts = payload.payouts || [];
+          state.events = payload.events || [];
+          state.dtmfByPayout = {};
+          state.latencyByPayout = {};
+          syncLatencyFromEvents();
+          renderAll();
+        } else if (payload.type === 'payout_update' && payload.payout) {
+          const idx = state.payouts.findIndex(p => p.id === payload.payout.id);
+          if (idx >= 0) state.payouts[idx] = payload.payout;
+          else state.payouts.push(payload.payout);
+          state.selectedId = payload.payout.id;
+          if (payload.payout.status === 'APPROVED' || payload.payout.status === 'FROZEN') {
+            clearTriggerFeedback();
+          }
+          renderAll();
+        } else if (payload.type === 'call_event' && payload.event) {
+          state.events.push(payload.event);
+          if (payload.event.payout_id && payload.event.payout_id !== 'SYSTEM') {
+            state.selectedId = payload.event.payout_id;
+          }
+          if (payload.event.payout_id && payload.event.meta && typeof payload.event.meta.ttft_ms === 'number') {
+            state.latencyByPayout[payload.event.payout_id] = payload.event.meta.ttft_ms;
+          }
+          renderAll();
+        } else if (payload.type === 'dtmf_progress') {
+          if (payload.payout_id) {
+            state.selectedId = payload.payout_id;
+            state.dtmfByPayout[payload.payout_id] = payload.digit_count || 0;
+          }
+          renderDesk();
+        } else if (payload.type === 'latency') {
+          if (payload.payout_id && typeof payload.ttft_ms === 'number') {
+            state.latencyByPayout[payload.payout_id] = payload.ttft_ms;
+          }
+          renderDesk();
+        } else if (payload.type === 'call_state') {
+          state.activeCall = Boolean(payload.active);
+          if (payload.payout_id) state.selectedId = payload.payout_id;
+          renderDesk();
+        }
+      };
+    }
+
+    document.getElementById('trigger-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const feedback = document.getElementById('trigger-feedback');
+      const phone = document.getElementById('phone-input').value.trim();
+      const passcode = document.getElementById('passcode-input').value.trim();
+      feedback.textContent = 'Placing verification call...';
+      feedback.style.color = 'var(--ink-secondary)';
+
+      try {
+        const res = await fetch('/voice/outbound', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            payout_id: state.selectedId,
+            phone_number: phone,
+            passcode: passcode,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          feedback.textContent = data.detail || 'Could not start call.';
+          feedback.style.color = 'var(--frozen-ink)';
+          return;
+        }
+        feedback.textContent = data.call.dry_run
+          ? 'Dry-run call staged — run scripts/simulate_call.py.'
+          : `Call placed (${data.call.call_sid})`;
+        feedback.style.color = 'var(--cleared-ink)';
+      } catch (err) {
+        feedback.textContent = 'Network error starting call.';
+        feedback.style.color = 'var(--frozen-ink)';
+      }
+    });
+
+    document.getElementById('reset-demo-btn').addEventListener('click', async () => {
+      await fetch('/api/reset', { method: 'POST' });
+      clearTriggerFeedback();
+    });
+
+    const testKeysBtn = document.getElementById('test-keys-btn');
+    const testKeysDrawer = document.getElementById('test-keys-drawer');
+    testKeysBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = testKeysDrawer.classList.toggle('open');
+      testKeysDrawer.setAttribute('aria-hidden', open ? 'false' : 'true');
+    });
+    document.addEventListener('click', (e) => {
+      if (!testKeysDrawer.contains(e.target) && e.target !== testKeysBtn) {
+        testKeysDrawer.classList.remove('open');
+        testKeysDrawer.setAttribute('aria-hidden', 'true');
+      }
+    });
+
+    document.getElementById('copy-phone-btn').addEventListener('click', async () => {
+      const btn = document.getElementById('copy-phone-btn');
+      await navigator.clipboard.writeText(btn.dataset.e164 || '+14015861535');
+      btn.textContent = 'Copied';
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+    });
+
+    document.getElementById('copy-hash-btn').addEventListener('click', async () => {
+      const p = selectedPayout();
+      if (!p) return;
+      const value = p.receipt_hash || p.receipt_code;
+      if (!value) return;
+      await navigator.clipboard.writeText(value);
+      const btn = document.getElementById('copy-hash-btn');
+      btn.textContent = 'Copied';
+      setTimeout(() => { btn.textContent = 'Copy Hash'; }, 1400);
+    });
+
+    loadInitialState().then(connectWebSocket);
+  </script>
+</body>
+</html>

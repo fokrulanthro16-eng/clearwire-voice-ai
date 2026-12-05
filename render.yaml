@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: clearwire
+    runtime: python
+    region: oregon
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /health
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: JUDGE_PASSCODE
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: TWILIO_PHONE_NUMBER
+        value: "+14015861535"
+      - key: DRY_RUN_TWILIO
+        value: "false"
+      - key: VALIDATE_TWILIO_SIGNATURE
+        value: "true"
+      - key: RATE_LIMIT_CALLS_PER_HOUR
+        value: "3"

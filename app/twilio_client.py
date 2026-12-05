@@ -1,0 +1,224 @@
+import asyncio
+import logging
+import uuid
+from typing import Any
+from xml.sax.saxutils import escape, quoteattr
+
+from twilio.base.exceptions import TwilioRestException
+from twilio.request_validator import RequestValidator
+from twilio.rest import Client
+
+from app.config import Settings
+
+logger = logging.getLogger("clearwire.twilio")
+
+
+def clean_public_host(public_host: str) -> str:
+    """Strip scheme and trailing slashes from PUBLIC_HOST."""
+    host = (public_host or "localhost:8000").strip()
+    for prefix in ("https://", "http://", "wss://", "ws://"):
+        if host.lower().startswith(prefix):
+            host = host[len(prefix):]
+    return host.rstrip("/")
+
+
+def build_outbound_twiml(payout: dict[str, Any], public_host: str) -> str:
+    """Build ConversationRelay TwiML for an outbound verification call."""
+    host = clean_public_host(public_host)
+    relay_url = f"wss://{host}/ws/relay"
+    greeting = (
+        f"Hello, this is ClearWire payout verification calling about invoice {payout['id']} "
+        f"for {payout['vendor_name']} in the amount of {payout['amount_display']}. "
+        "Please enter your four digit security PIN on your keypad."
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<Response>\n"
+        "  <Connect>\n"
+        f"    <ConversationRelay url={quoteattr(relay_url)} "
+        'dtmfDetection="true" interruptible="true" welcomeGreetingInterruptible="true" '
+        f"welcomeGreeting={quoteattr(greeting)}>\n"
+        f'      <Parameter name="payout_id" value={quoteattr(payout["id"])}/>\n'
+        '      <Parameter name="direction" value="outbound"/>\n'
+        "    </ConversationRelay>\n"
+        "  </Connect>\n"
+        "</Response>"
+    )
+
+
+def build_inbound_twiml(payout: dict[str, Any] | None, public_host: str) -> str:
+    """Build ConversationRelay TwiML for an inbound verification call."""
+    host = clean_public_host(public_host)
+    relay_url = f"wss://{host}/ws/relay"
+    if payout:
+        greeting = (
+            f"ClearWire payout verification. I have invoice {payout['id']} for {payout['vendor_name']} "
+            f"in the amount of {payout['amount_display']}. "
+            "Please enter your four digit security PIN on your keypad."
+        )
+        param_xml = (
+            f'      <Parameter name="payout_id" value={quoteattr(payout["id"])}/>\n'
+            '      <Parameter name="direction" value="inbound"/>\n'
+        )
+    else:
+        greeting = (
+            "ClearWire payout verification. Please say or enter your four digit invoice number, "
+            "such as 8841, 8842, or 8843."
+        )
+        param_xml = '      <Parameter name="direction" value="inbound"/>\n'
+
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<Response>\n"
+        "  <Connect>\n"
+        f"    <ConversationRelay url={quoteattr(relay_url)} "
+        'dtmfDetection="true" interruptible="true" welcomeGreetingInterruptible="true" '
+        f"welcomeGreeting={quoteattr(greeting)}>\n"
+        f"{param_xml}"
+        "    </ConversationRelay>\n"
+        "  </Connect>\n"
+        "</Response>"
+    )
+
+
+def verify_twilio_signature(
+    url: str,
+    params: dict[str, Any],
+    signature: str,
+    auth_token: str,
+    enforce: bool,
+) -> bool:
+    """Validate X-Twilio-Signature when enforcement is enabled."""
+    if not enforce:
+        return True
+    if not auth_token or not signature:
+        return False
+    validator = RequestValidator(auth_token)
+    return bool(validator.validate(url, params, signature))
+
+
+def _format_twilio_error(action: str, exc: Exception) -> str:
+    if isinstance(exc, TwilioRestException):
+        detail = (exc.msg or str(exc)).splitlines()[0].strip()
+        return f"Twilio {action} failed (code {exc.code}): {detail}"
+    return f"Twilio {action} failed: {exc}"
+
+
+def place_outbound_call(payout: dict[str, Any], to_phone: str, settings: Settings) -> dict[str, Any]:
+    """Initiate an outbound Twilio call or simulate one in DRY_RUN_TWILIO mode."""
+    if settings.DRY_RUN_TWILIO:
+        call_sid = f"CA_DRY_{uuid.uuid4().hex[:16]}"
+        logger.info(
+            "DRY_RUN_TWILIO outbound call | payout=%s to=%s call_sid=%s",
+            payout["id"],
+            to_phone,
+            call_sid,
+        )
+        return {
+            "ok": True,
+            "dry_run": True,
+            "call_sid": call_sid,
+            "to": to_phone,
+            "from": settings.TWILIO_PHONE_NUMBER,
+        }
+
+    if not settings.TWILIO_ACCOUNT_SID or not settings.TWILIO_AUTH_TOKEN:
+        return {"ok": False, "error": "Twilio credentials are not configured.", "status_code": 400}
+
+    base_url = settings.effective_public_base_url
+    twiml_url = f"{base_url}/voice/outbound/{escape(payout['id'])}"
+    try:
+        client = Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
+        call = client.calls.create(
+            to=to_phone,
+            from_=settings.TWILIO_PHONE_NUMBER,
+            url=twiml_url,
+        )
+        return {
+            "ok": True,
+            "dry_run": False,
+            "call_sid": call.sid,
+            "to": to_phone,
+            "from": settings.TWILIO_PHONE_NUMBER,
+        }
+    except Exception as exc:
+        logger.warning("Outbound call error for %s: %s", to_phone, exc)
+        status_code = 400 if isinstance(exc, TwilioRestException) and exc.status in (400, 403, 404) else 502
+        return {
+            "ok": False,
+            "error": _format_twilio_error("outbound call", exc),
+            "status_code": status_code,
+        }
+
+
+async def place_outbound_call_async(
+    payout: dict[str, Any],
+    to_phone: str,
+    settings: Settings,
+) -> dict[str, Any]:
+    """Run outbound Twilio call placement off the async event loop."""
+    return await asyncio.to_thread(place_outbound_call, payout, to_phone, settings)
+
+
+def format_sms_receipt(payout: dict[str, Any]) -> str:
+    """Format the concise SHA-256 audit receipt SMS payload."""
+    reason = payout.get("decision_reason") or "RESOLVED"
+    receipt = payout.get("receipt_code") or "PENDING"
+    return (
+        f"ClearWire Receipt | {payout['id']} ({payout['vendor_name']}) | "
+        f"{payout['amount_display']} | {payout['status']} [{reason}] | "
+        f"SHA256: {receipt}"
+    )
+
+
+def send_sms_receipt(payout: dict[str, Any], to_phone: str, settings: Settings) -> dict[str, Any]:
+    """Send SMS receipt via Twilio Messaging API or log exact payload in dry-run mode."""
+    body = format_sms_receipt(payout)
+    target = (to_phone or "").strip()
+
+    if settings.DRY_RUN_TWILIO or not target or not (settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN):
+        logger.info("DRY_RUN_TWILIO SMS receipt | to=%s | body=%s", target or "LOCAL_SIM", body)
+        return {
+            "ok": True,
+            "dry_run": True,
+            "sms_status": "DRY_RUN_LOGGED",
+            "sms_body": body,
+            "to": target or "LOCAL_SIM",
+        }
+
+    try:
+        client = Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
+        message = client.messages.create(
+            body=body,
+            from_=settings.TWILIO_PHONE_NUMBER,
+            to=target,
+        )
+        return {
+            "ok": True,
+            "dry_run": False,
+            "sms_status": f"SENT ({message.sid})",
+            "sms_body": body,
+            "to": target,
+            "sid": message.sid,
+        }
+    except Exception as exc:
+        err_msg = _format_twilio_error("SMS", exc)
+        logger.warning("SMS receipt dispatch failed for %s: %s", target, err_msg)
+        code = getattr(exc, "code", "ERR")
+        return {
+            "ok": False,
+            "dry_run": False,
+            "sms_status": f"DELIVERY_FAILED ({code})",
+            "sms_body": body,
+            "to": target,
+            "error": err_msg,
+        }
+
+
+async def send_sms_receipt_async(
+    payout: dict[str, Any],
+    to_phone: str,
+    settings: Settings,
+) -> dict[str, Any]:
+    """Run Twilio SMS receipt dispatch off the async event loop."""
+    return await asyncio.to_thread(send_sms_receipt, payout, to_phone, settings)
