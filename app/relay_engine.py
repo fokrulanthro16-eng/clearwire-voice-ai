@@ -17,7 +17,7 @@ from app.database import (
     log_call_event,
     update_payout,
 )
-from app.twilio_client import send_sms_receipt_async
+from app.twilio_client import resolve_external_phone, send_sms_receipt_async
 from app.verifier import (
     TERMINAL_STATES,
     VerificationEngine,
@@ -279,12 +279,16 @@ class RelayEngine:
         params = msg.get("customParameters") or {}
         session.call_sid = msg.get("callSid") or msg.get("sessionId") or f"SIM-{int(time.time())}"
         session.direction = params.get("direction", "outbound")
-        session.caller_phone = msg.get("from") or params.get("caller_phone") or ""
 
         payout_id = params.get("payout_id") or session.websocket.query_params.get("payout_id") or ""
         payout = get_payout(self.verifier.db_path, payout_id) if payout_id else None
         if not payout:
             payout = get_top_pending_payout(self.verifier.db_path)
+
+        stored_phone = ""
+        if payout and session.direction == "outbound":
+            stored_phone = payout.get("caller_phone") or ""
+        session.caller_phone = resolve_external_phone(msg, self.settings, stored_phone=stored_phone)
 
         if payout:
             session.payout_id = payout["id"]

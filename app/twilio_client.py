@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import uuid
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
@@ -97,6 +98,43 @@ def verify_twilio_signature(
     return bool(validator.validate(url, params, signature))
 
 
+def _normalize_phone_digits(phone: str) -> str:
+    return re.sub(r"\D", "", phone or "")
+
+
+def is_same_phone(phone_a: str, phone_b: str) -> bool:
+    """Return True when two phone strings represent the same phone number."""
+    da = _normalize_phone_digits(phone_a)
+    db = _normalize_phone_digits(phone_b)
+    return bool(da and db and da == db)
+
+
+def resolve_external_phone(
+    setup_msg: dict[str, Any],
+    settings: Settings,
+    stored_phone: str = "",
+) -> str:
+    """Resolve the external caller/callee E.164 number, never returning our Twilio number."""
+    params = setup_msg.get("customParameters") or {}
+    direction = (params.get("direction") or setup_msg.get("direction") or "").strip().lower()
+    our_number = settings.TWILIO_PHONE_NUMBER
+
+    from_num = (setup_msg.get("from") or "").strip()
+    to_num = (setup_msg.get("to") or "").strip()
+    param_phone = (params.get("caller_phone") or "").strip()
+    stored = (stored_phone or "").strip()
+
+    if direction == "outbound":
+        candidates = [stored, to_num, param_phone, from_num]
+    else:
+        candidates = [from_num, to_num, param_phone, stored]
+
+    for candidate in candidates:
+        if candidate and not is_same_phone(candidate, our_number):
+            return candidate
+    return ""
+
+
 def _format_twilio_error(action: str, exc: Exception) -> str:
     if isinstance(exc, TwilioRestException):
         detail = (exc.msg or str(exc)).splitlines()[0].strip()
@@ -184,6 +222,17 @@ def send_sms_receipt(payout: dict[str, Any], to_phone: str, settings: Settings) 
             "sms_status": "DRY_RUN_LOGGED",
             "sms_body": body,
             "to": target or "LOCAL_SIM",
+        }
+
+    if is_same_phone(target, settings.TWILIO_PHONE_NUMBER):
+        logger.warning("Blocked SMS receipt because recipient matches Twilio sender number: %s", target)
+        return {
+            "ok": False,
+            "dry_run": False,
+            "sms_status": "SKIPPED_SAME_NUMBER",
+            "sms_body": body,
+            "to": target,
+            "error": "Recipient number matches TWILIO_PHONE_NUMBER.",
         }
 
     try:

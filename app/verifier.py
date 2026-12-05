@@ -476,6 +476,7 @@ class VerificationEngine:
             pin_attempts=0,
             pin_ok=False,
             call_sid=None,
+            caller_phone="",
         )
         ev = log_call_event(
             self.db_path,
