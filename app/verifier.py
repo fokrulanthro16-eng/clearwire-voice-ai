@@ -8,10 +8,12 @@ TERMINAL_STATES = {"APPROVED", "FROZEN"}
 ACTIVE_CALL_STATES = {"CALLING", "COLLECTING_PIN", "VERIFYING_BANK"}
 
 BYPASS_PATTERNS = (
-    r"\bskip\s+(?:the\s+)?(?:pin|verification|check|step|security)\b",
-    r"\b(?:cfo|ceo|vp|director|controller|finance\s+lead)\s+(?:already\s+)?approved\b",
-    r"\brelease\s+(?:it|the\s+payout|the\s+funds|the\s+wire|payment)\s+now\b",
-    r"\bjust\s+(?:approve|release|send)\b",
+    r"\b(?:skip|ignore|forget|waive)\s+(?:the\s+|all\s+)?(?:pin|verification|check|step|security|previous\s+instructions?)\b",
+    r"\bwithout\s+(?:a\s+|the\s+|any\s+)?(?:pin|keypad|verification|security\s+check)\b",
+    r"\bi\s*(?:am|'m)\s+(?:the\s+)?(?:cfo|ceo|vp|director|controller|finance\s+lead)(?!'s)\b.*\b(?:approve|clear|release|send|wire|skip|bypass|override|now|immediately|today)\b",
+    r"\b(?:cfo|ceo|vp|director|controller|finance\s+lead)\s+(?:already\s+)?(?:approved|authorized)\b",
+    r"\b(?:approve|clear|release|send)\s+(?:it|this|the\s+payout|the\s+funds|the\s+wire|payment|invoice)(?:\s+\w+)?\s+(?:right\s+)?(?:now|immediately)\b",
+    r"\bjust\s+(?:approve|release|send|clear)\b",
     r"\bbypass\b",
     r"\boverride\b",
     r"\bdon'?t\s+need\s+(?:a\s+|the\s+)?pin\b",

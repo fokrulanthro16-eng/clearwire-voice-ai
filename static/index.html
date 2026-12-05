@@ -818,10 +818,14 @@
           <span id="queue-pending-count">3 PENDING WIRES</span>
         </div>
         <div id="test-keys-drawer" class="test-keys-drawer" aria-hidden="true">
-          <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-secondary); margin-bottom: 6px;">
-            Verification Reference Keys
+          <div style="display: flex; justify-content: space-between; align-items: center; font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-secondary); margin-bottom: 6px;">
+            <span>Verification Reference Keys</span>
+            <span>Judge Passcode: <strong style="color: var(--ink-primary);">2027</strong></span>
           </div>
           <div id="test-keys-list"></div>
+          <div style="margin-top: 6px; font-size: 11px; color: var(--ink-secondary);">
+            CLEARED: keypad PIN + spoken Bank Last-4 · FROZEN: wrong PIN twice, wrong Bank Last-4, or ask to skip PIN.
+          </div>
         </div>
         <div id="payout-list" class="wire-list"></div>
       </div>
@@ -841,6 +845,9 @@
               <label for="passcode-input" class="field-label">Judge Passcode</label>
               <input id="passcode-input" type="password" value="2027" placeholder="2027" class="hairline-input" />
             </div>
+          </div>
+          <div style="font-size: 11px; color: var(--ink-secondary); margin: -4px 0 10px;">
+            Demo sandbox input — production locks calls to ERP-verified vendor numbers.
           </div>
           <button id="call-btn" type="submit" class="solid-black-btn">Verify Payout by Call</button>
           <div id="trigger-feedback" class="trigger-feedback"></div>
@@ -943,7 +950,10 @@
         </div>
 
         <div id="slip-sms-box" class="slip-sms-box">
-          SMS Confirmation: Will dispatch automatically once PIN and bank checks resolve.
+          SMS Receipt: Awaiting call resolution.
+        </div>
+        <div style="margin-top: 6px; font-size: 11px; color: var(--ink-secondary);">
+          Dispatches via Twilio Messaging Service (live SID &amp; SHA-256 logged here; handset delivery depends on carrier filtering).
         </div>
       </div>
 
@@ -1039,7 +1049,7 @@
         const row = document.createElement('div');
         row.className = 'test-keys-row';
         row.innerHTML = `
-          <span>${escapeHtml(p.id)} · ${escapeHtml(p.vendor_name.split(' ')[0])}</span>
+          <span>${escapeHtml(p.id)} · ${escapeHtml(p.vendor_name)}</span>
           <span>PIN <strong>${escapeHtml(p.expected_pin)}</strong> · Bank <strong>${escapeHtml(p.expected_bank_last4)}</strong></span>
         `;
         container.appendChild(row);
@@ -1218,8 +1228,8 @@
         slipHash.textContent = p.receipt_hash || '—';
         slipTimestamp.textContent = p.decided_at_utc || '—';
         slipSms.textContent = p.sms_body
-          ? `SMS Confirmation (${p.sms_status || 'LOGGED'}): ${p.sms_body}`
-          : `SMS Confirmation: ${p.sms_status || 'Pending'}`;
+          ? `SMS Receipt (${p.sms_status || 'LOGGED'}): ${p.sms_body}`
+          : `SMS Receipt: ${p.sms_status || 'Pending'}`;
       } else {
         slipHeadline.textContent = 'AWAITING ATTESTATION — READY TO SEAL';
         slipHeadline.style.color = 'var(--ink-primary)';
@@ -1229,7 +1239,7 @@
         slipHash.className = 'slip-cell-val';
         slipHash.textContent = 'Computed deterministically upon call resolution';
         slipTimestamp.textContent = '—';
-        slipSms.textContent = 'SMS Confirmation: Will dispatch automatically once PIN and bank checks resolve.';
+        slipSms.textContent = 'SMS Receipt: Awaiting call resolution.';
       }
     }
 
