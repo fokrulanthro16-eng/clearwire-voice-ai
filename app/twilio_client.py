@@ -28,16 +28,16 @@ def build_outbound_twiml(payout: dict[str, Any], public_host: str) -> str:
     host = clean_public_host(public_host)
     relay_url = f"wss://{host}/ws/relay"
     greeting = (
-        f"Hello, this is ClearWire payout verification calling about invoice {payout['id']} "
-        f"for {payout['vendor_name']} in the amount of {payout['amount_display']}. "
-        "Please enter your four digit security PIN on your keypad."
+        f"ClearWire verifying {payout['vendor_name']} {payout['id']} for "
+        f"{payout['amount_display']}, please enter your four-digit PIN."
     )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         "<Response>\n"
         "  <Connect>\n"
         f"    <ConversationRelay url={quoteattr(relay_url)} "
-        'dtmfDetection="true" interruptible="true" welcomeGreetingInterruptible="true" '
+        'dtmfDetection="true" interruptByDtmf="true" '
+        'interruptible="true" welcomeGreetingInterruptible="true" interruptSensitivity="medium" '
         f"welcomeGreeting={quoteattr(greeting)}>\n"
         f'      <Parameter name="payout_id" value={quoteattr(payout["id"])}/>\n'
         '      <Parameter name="direction" value="outbound"/>\n'
@@ -53,19 +53,15 @@ def build_inbound_twiml(payout: dict[str, Any] | None, public_host: str) -> str:
     relay_url = f"wss://{host}/ws/relay"
     if payout:
         greeting = (
-            f"ClearWire payout verification. I have invoice {payout['id']} for {payout['vendor_name']} "
-            f"in the amount of {payout['amount_display']}. "
-            "Please enter your four digit security PIN on your keypad."
+            f"ClearWire verifying {payout['vendor_name']} {payout['id']} for "
+            f"{payout['amount_display']}, please enter your four-digit PIN."
         )
         param_xml = (
             f'      <Parameter name="payout_id" value={quoteattr(payout["id"])}/>\n'
             '      <Parameter name="direction" value="inbound"/>\n'
         )
     else:
-        greeting = (
-            "ClearWire payout verification. Please say or enter your four digit invoice number, "
-            "such as 8841, 8842, or 8843."
-        )
+        greeting = "ClearWire verification, please say invoice 8841, 8842, or 8843."
         param_xml = '      <Parameter name="direction" value="inbound"/>\n'
 
     return (
@@ -73,7 +69,8 @@ def build_inbound_twiml(payout: dict[str, Any] | None, public_host: str) -> str:
         "<Response>\n"
         "  <Connect>\n"
         f"    <ConversationRelay url={quoteattr(relay_url)} "
-        'dtmfDetection="true" interruptible="true" welcomeGreetingInterruptible="true" '
+        'dtmfDetection="true" interruptByDtmf="true" '
+        'interruptible="true" welcomeGreetingInterruptible="true" interruptSensitivity="medium" '
         f"welcomeGreeting={quoteattr(greeting)}>\n"
         f"{param_xml}"
         "    </ConversationRelay>\n"

@@ -1038,3 +1038,121 @@ def test_barge_in_qa_preserves_state_and_social_engineering_overrides_freeze(cli
     assert relay is not None
     assert relay.attrib["dtmfDetection"] == "true"
     assert relay.attrib["interruptible"] == "true"
+
+
+def test_spoken_pin_fallback_noise_filtering_and_crisp_pacing(client: TestClient):
+    import xml.etree.ElementTree as ET
+    from app.verifier import extract_spoken_pin
+
+    db_path = client.app.state.settings.DATABASE_PATH
+    inv1 = get_payout(db_path, "INV-8841")
+
+    # Spoken PIN extractor handles spoken digits/words and ignores invoice/amount/due-year questions
+    assert extract_spoken_pin("4821", inv1) == "4821"
+    assert extract_spoken_pin("My four-digit PIN is four eight two one", inv1) == "4821"
+    assert extract_spoken_pin("Which invoice is due in 2026", inv1) is None
+
+    # TwiML enables interruptByDtmf + medium interruptSensitivity + crisp <= 15 word greeting
+    twiml_out = client.post("/twiml/outbound/INV-8841")
+    relay_out = ET.fromstring(twiml_out.text).find("./Connect/ConversationRelay")
+    assert relay_out.attrib["interruptByDtmf"] == "true"
+    assert relay_out.attrib["interruptSensitivity"] == "medium"
+    assert len(relay_out.attrib["welcomeGreeting"].split()) <= 15
+
+    # Spoken 4-digit PIN fallback + ignoring <2-word noisy interrupts/static + DTMF anytime
+    with client.websocket_connect("/ws/relay") as ws:
+        ws.send_json(
+            {
+                "type": "setup",
+                "callSid": "CA_SPOKEN_PIN_NOISE",
+                "customParameters": {
+                    "payout_id": "INV-8841",
+                    "direction": "outbound",
+                    "client": "simulator",
+                },
+            }
+        )
+        # Empty/1-word noisy interrupt and 1-word static prompt must NOT stall greeting or emit INTERRUPTED
+        ws.send_json({"type": "interrupt", "utteranceUntilInterrupt": "", "durationUntilInterruptMs": 40})
+        ws.send_json({"type": "interrupt", "utteranceUntilInterrupt": "uh", "durationUntilInterruptMs": 60})
+        ws.send_json({"type": "prompt", "voicePrompt": "uh", "last": True})
+
+        greeting_tokens = []
+        while True:
+            msg = ws.receive_json()
+            if msg.get("type") == "text":
+                greeting_tokens.append(msg.get("token", ""))
+                if msg.get("last"):
+                    break
+        greeting_text = "".join(greeting_tokens).strip()
+        assert "INV-8841" in greeting_text
+        assert len(greeting_text.split()) <= 15
+
+        # Simulate dropped partial DTMF followed by spoken 4-digit PIN fallback
+        ws.send_json({"type": "dtmf", "digit": "4"})
+        ws.send_json({"type": "prompt", "voicePrompt": "My PIN is 4821", "last": True})
+        pin_ok_tokens = []
+        while True:
+            msg = ws.receive_json()
+            if msg.get("type") == "text":
+                pin_ok_tokens.append(msg.get("token", ""))
+                if msg.get("last"):
+                    break
+        pin_ok_reply = "".join(pin_ok_tokens).strip()
+        assert "PIN confirmed" in pin_ok_reply
+        assert len(pin_ok_reply.split()) <= 15
+        assert get_payout(db_path, "INV-8841")["status"] == "VERIFYING_BANK"
+
+        ws.send_json({"type": "prompt", "voicePrompt": "7392", "last": True})
+        final_tokens = []
+        end_seen = False
+        for _ in range(20):
+            msg = ws.receive_json()
+            if msg.get("type") == "text":
+                final_tokens.append(msg.get("token", ""))
+            if msg.get("type") == "end":
+                end_seen = True
+                break
+        assert end_seen
+        assert len("".join(final_tokens).strip().split()) <= 15
+
+    events = list_call_events(db_path, payout_id="INV-8841")
+    assert not any(ev["event_type"] == "INTERRUPTED" for ev in events)
+    assert get_payout(db_path, "INV-8841")["status"] == "APPROVED"
+
+    # Two wrong spoken PIN attempts freeze payout deterministically via evaluate_pin
+    with client.websocket_connect("/ws/relay") as ws:
+        ws.send_json(
+            {
+                "type": "setup",
+                "callSid": "CA_SPOKEN_PIN_FAIL",
+                "customParameters": {"payout_id": "INV-8842", "direction": "outbound"},
+            }
+        )
+        ws.send_json({"type": "prompt", "voicePrompt": "1111", "last": True})
+        retry_tokens = []
+        while True:
+            msg = ws.receive_json()
+            if msg.get("type") == "text":
+                retry_tokens.append(msg.get("token", ""))
+                if msg.get("last"):
+                    break
+        assert len("".join(retry_tokens).strip().split()) <= 15
+        assert get_payout(db_path, "INV-8842")["status"] == "COLLECTING_PIN"
+
+        ws.send_json({"type": "prompt", "voicePrompt": "2222", "last": True})
+        freeze_tokens = []
+        end_seen = False
+        for _ in range(20):
+            msg = ws.receive_json()
+            if msg.get("type") == "text":
+                freeze_tokens.append(msg.get("token", ""))
+            if msg.get("type") == "end":
+                end_seen = True
+                break
+        assert end_seen
+        assert len("".join(freeze_tokens).strip().split()) <= 15
+
+    frozen = get_payout(db_path, "INV-8842")
+    assert frozen["status"] == "FROZEN"
+    assert frozen["decision_reason"] == "PIN_MISMATCH"

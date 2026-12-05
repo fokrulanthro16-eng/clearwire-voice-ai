@@ -69,13 +69,24 @@ def normalize_invoice_id(raw_text: str) -> str | None:
     return None
 
 
-def extract_spoken_bank_last4(text: str, payout: dict[str, Any] | None = None) -> str | None:
-    """Extract 4 bank-account digits from STT text without confusing invoice IDs or amounts."""
+def _extract_spoken_4_digits(
+    text: str,
+    payout: dict[str, Any] | None = None,
+    *,
+    is_pin: bool = False,
+) -> str | None:
+    """Extract 4 digits from STT text while filtering invoice IDs, amounts, dates, and questions."""
     if not text or "?" in text:
         return None
 
     cleaned = text.lower()
-    # Remove known invoice IDs, PO numbers, and payout amounts before scanning digits.
+    if is_pin and re.match(
+        r"^\s*(?:(?:wait|hold on|hey|excuse me)[,\s]+)*(?:who|what|which|when|why|where|how)\b",
+        cleaned,
+    ) and not re.search(r"\b(?:pin|code|passcode)\b", cleaned):
+        return None
+
+    # Remove known invoice IDs, PO numbers, due dates, and payout amounts before scanning digits.
     cleaned = re.sub(r"\binv[-\s]*\d{4}\b", " ", cleaned)
     cleaned = re.sub(r"\bpo[-\s]*\d{4}\b", " ", cleaned)
     cleaned = re.sub(r"\$[\d,]+(?:\.\d{2})?", " ", cleaned)
@@ -86,15 +97,18 @@ def extract_spoken_bank_last4(text: str, payout: dict[str, Any] | None = None) -
         po_digits = re.sub(r"\D", "", payout.get("po_reference", ""))
         if po_digits:
             cleaned = re.sub(rf"\b{re.escape(po_digits)}\b", " ", cleaned)
+        due_year = (payout.get("due_date") or "").split("-")[0]
+        if len(due_year) == 4 and due_year.isdigit():
+            cleaned = re.sub(rf"\b{re.escape(due_year)}\b", " ", cleaned)
         amt_int = str((payout.get("amount_cents") or 0) // 100)
         if amt_int and amt_int != "0":
             cleaned = re.sub(rf"\b{re.escape(amt_int)}\b", " ", cleaned)
             amt_comma = f"{int(amt_int):,}"
             cleaned = cleaned.replace(amt_comma, " ")
 
-    # Remove descriptive phrases like "last four" or "four digits" so "four" is not read as "4".
+    # Remove descriptive phrases like "last four" or "four-digit" so "four" is not read as "4".
     cleaned = re.sub(r"\blast\s+(?:four|4)\b", " ", cleaned)
-    cleaned = re.sub(r"\b(?:four|4)\s+digits?\b", " ", cleaned)
+    cleaned = re.sub(r"\b(?:four|4)[-\s]+digits?\b", " ", cleaned)
 
     tokens = re.findall(r"[a-z]+|\d+", cleaned)
     mapped_groups: list[str] = []
@@ -113,6 +127,16 @@ def extract_spoken_bank_last4(text: str, payout: dict[str, Any] | None = None) -
         if len(tail) == 4 and all(len(g) <= 2 for g in mapped_groups[-4:]):
             return tail
     return None
+
+
+def extract_spoken_bank_last4(text: str, payout: dict[str, Any] | None = None) -> str | None:
+    """Extract 4 bank-account digits from STT text without confusing invoice IDs or amounts."""
+    return _extract_spoken_4_digits(text, payout=payout, is_pin=False)
+
+
+def extract_spoken_pin(text: str, payout: dict[str, Any] | None = None) -> str | None:
+    """Extract a 4-digit spoken PIN fallback when carrier DTMF tones are dropped."""
+    return _extract_spoken_4_digits(text, payout=payout, is_pin=True)
 
 
 class VerificationEngine:
