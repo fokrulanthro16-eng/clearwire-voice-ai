@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="/twilio.min.js"></script>
   <style>
     :root {
       --bg-canvas: #F6F4EF;
@@ -367,6 +368,117 @@
       font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
       color: var(--ink-secondary);
+    }
+
+    .line-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      border: 1px solid var(--border-hairline);
+      background: var(--surface-paper);
+      margin-bottom: 10px;
+    }
+
+    .line-toggle-btn {
+      background: transparent;
+      border: none;
+      padding: 6px 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      color: var(--ink-secondary);
+      cursor: pointer;
+      text-align: center;
+      border-right: 1px solid var(--border-hairline);
+    }
+
+    .line-toggle-btn:last-child {
+      border-right: none;
+    }
+
+    .line-toggle-btn.active {
+      background: var(--ink-primary);
+      color: var(--hw-ivory);
+      font-weight: 600;
+    }
+
+    .webrtc-panel {
+      display: none;
+      margin-top: 10px;
+      padding: 12px;
+      background: var(--hw-charcoal);
+      color: var(--hw-ivory);
+      border: 1px solid #0B0B0A;
+    }
+
+    .webrtc-panel.open {
+      display: block;
+    }
+
+    .webrtc-status-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+    }
+
+    .webrtc-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .webrtc-btn {
+      flex: 1;
+      padding: 8px 10px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid #353430;
+      cursor: pointer;
+    }
+
+    .webrtc-btn-answer {
+      background: var(--cleared-ink);
+      border-color: var(--cleared-ink);
+      color: #FFFFFF;
+    }
+
+    .webrtc-btn-hangup {
+      background: var(--frozen-ink);
+      border-color: var(--frozen-ink);
+      color: #FFFFFF;
+    }
+
+    .webrtc-keypad {
+      display: none;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .webrtc-keypad.open {
+      display: grid;
+    }
+
+    .dtmf-key-btn {
+      background: var(--hw-slot);
+      color: var(--hw-ivory);
+      border: 1px solid #353430;
+      padding: 8px 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .dtmf-key-btn:hover {
+      border-color: var(--hw-ivory);
+    }
+
+    .dtmf-key-btn:active {
+      background: var(--amber-signal);
+      color: #121211;
     }
 
     /* Right Column: Live Clearing Desk */
@@ -839,9 +951,13 @@
           <span id="dock-selected-id" class="font-mono-tabular" style="font-size: 11px; color: var(--ink-primary); font-weight: 600;">INV-8841</span>
         </div>
         <form id="trigger-form">
+          <div class="line-toggle" role="group" aria-label="Verification call line mode">
+            <button id="mode-pstn-btn" type="button" class="line-toggle-btn active">Phone (PSTN)</button>
+            <button id="mode-browser-btn" type="button" class="line-toggle-btn">Browser Line (Twilio WebRTC)</button>
+          </div>
           <div class="field-grid">
             <div>
-              <label for="phone-input" class="field-label">Phone (E.164)</label>
+              <label id="phone-input-label" for="phone-input" class="field-label">Phone (E.164)</label>
               <input id="phone-input" type="text" value="+14155550199" placeholder="+14155550199" class="hairline-input" />
             </div>
             <div>
@@ -849,11 +965,35 @@
               <input id="passcode-input" type="password" value="2027" placeholder="2027" class="hairline-input" />
             </div>
           </div>
-          <div style="font-size: 11px; color: var(--ink-secondary); margin: -4px 0 10px;">
+          <div id="phone-helper-note" style="font-size: 11px; color: var(--ink-secondary); margin: -4px 0 10px;">
             Demo sandbox input — production locks calls to ERP-verified vendor numbers.
           </div>
           <button id="call-btn" type="submit" class="solid-black-btn">Verify Payout by Call</button>
           <div id="trigger-feedback" class="trigger-feedback"></div>
+          <div id="webrtc-call-panel" class="webrtc-panel" aria-live="polite">
+            <div class="webrtc-status-row">
+              <span id="webrtc-status-text">BROWSER LINE READY</span>
+              <span id="webrtc-dtmf-echo" style="color: #8C887E;"></span>
+            </div>
+            <div class="webrtc-actions">
+              <button id="webrtc-answer-btn" type="button" class="webrtc-btn webrtc-btn-answer" style="display: none;">Answer Call</button>
+              <button id="webrtc-hangup-btn" type="button" class="webrtc-btn webrtc-btn-hangup" style="display: none;">Decline</button>
+            </div>
+            <div id="webrtc-keypad" class="webrtc-keypad">
+              <button type="button" class="dtmf-key-btn" data-digit="1">1</button>
+              <button type="button" class="dtmf-key-btn" data-digit="2">2</button>
+              <button type="button" class="dtmf-key-btn" data-digit="3">3</button>
+              <button type="button" class="dtmf-key-btn" data-digit="4">4</button>
+              <button type="button" class="dtmf-key-btn" data-digit="5">5</button>
+              <button type="button" class="dtmf-key-btn" data-digit="6">6</button>
+              <button type="button" class="dtmf-key-btn" data-digit="7">7</button>
+              <button type="button" class="dtmf-key-btn" data-digit="8">8</button>
+              <button type="button" class="dtmf-key-btn" data-digit="9">9</button>
+              <button type="button" class="dtmf-key-btn" data-digit="*">*</button>
+              <button type="button" class="dtmf-key-btn" data-digit="0">0</button>
+              <button type="button" class="dtmf-key-btn" data-digit="#">#</button>
+            </div>
+          </div>
         </form>
       </div>
     </aside>
@@ -974,6 +1114,10 @@
       dtmfByPayout: {},
       latencyByPayout: {},
       ws: null,
+      callMode: 'pstn',
+      savedPstnPhone: '+14155550199',
+      twilioDevice: null,
+      activeWebrtcCall: null,
     };
 
     function clearTriggerFeedback() {
@@ -1395,22 +1539,165 @@
       };
     }
 
+    function setCallMode(mode) {
+      const phoneInput = document.getElementById('phone-input');
+      const phoneLabel = document.getElementById('phone-input-label');
+      const helperNote = document.getElementById('phone-helper-note');
+      const pstnBtn = document.getElementById('mode-pstn-btn');
+      const browserBtn = document.getElementById('mode-browser-btn');
+
+      if (state.callMode === 'pstn' && mode === 'browser') {
+        state.savedPstnPhone = phoneInput.value.trim() || '+14155550199';
+      }
+      state.callMode = mode;
+
+      if (mode === 'browser') {
+        pstnBtn.classList.remove('active');
+        browserBtn.classList.add('active');
+        phoneLabel.textContent = 'Browser WebRTC Line';
+        phoneInput.value = 'client:clearwire_demo_vendor';
+        phoneInput.readOnly = true;
+        helperNote.textContent = 'Real Twilio WebRTC audio + RFC-2833 keypad directly in your browser (bypasses PSTN carrier blocks).';
+      } else {
+        browserBtn.classList.remove('active');
+        pstnBtn.classList.add('active');
+        phoneLabel.textContent = 'Phone (E.164)';
+        phoneInput.readOnly = false;
+        phoneInput.value = state.savedPstnPhone || '+14155550199';
+        helperNote.textContent = 'Demo sandbox input — production locks calls to ERP-verified vendor numbers.';
+      }
+      clearTriggerFeedback();
+    }
+
+    function resetWebrtcPanel() {
+      state.activeWebrtcCall = null;
+      document.getElementById('webrtc-call-panel').classList.remove('open');
+      document.getElementById('webrtc-keypad').classList.remove('open');
+      document.getElementById('webrtc-answer-btn').style.display = 'none';
+      document.getElementById('webrtc-hangup-btn').style.display = 'none';
+      document.getElementById('webrtc-dtmf-echo').textContent = '';
+    }
+
+    function showIncomingWebrtcCall(call) {
+      state.activeWebrtcCall = call;
+      const panel = document.getElementById('webrtc-call-panel');
+      const statusText = document.getElementById('webrtc-status-text');
+      const answerBtn = document.getElementById('webrtc-answer-btn');
+      const hangupBtn = document.getElementById('webrtc-hangup-btn');
+      const keypad = document.getElementById('webrtc-keypad');
+
+      statusText.textContent = `INCOMING TWILIO CALL · ${state.selectedId}`;
+      answerBtn.style.display = 'block';
+      hangupBtn.style.display = 'block';
+      hangupBtn.textContent = 'Decline';
+      keypad.classList.remove('open');
+      document.getElementById('webrtc-dtmf-echo').textContent = '';
+      panel.classList.add('open');
+
+      call.on('accept', () => {
+        statusText.textContent = `LIVE AUDIO CONNECTED · ${state.selectedId}`;
+        answerBtn.style.display = 'none';
+        hangupBtn.textContent = 'Hang Up';
+        keypad.classList.add('open');
+      });
+      call.on('disconnect', resetWebrtcPanel);
+      call.on('cancel', resetWebrtcPanel);
+      call.on('reject', resetWebrtcPanel);
+      call.on('error', (err) => {
+        const feedback = document.getElementById('trigger-feedback');
+        feedback.textContent = `WebRTC call error: ${err.message || err}`;
+        feedback.style.color = 'var(--frozen-ink)';
+        resetWebrtcPanel();
+      });
+    }
+
+    async function ensureTwilioDeviceRegistered(passcode) {
+      if (typeof Twilio === 'undefined' || !Twilio.Device) {
+        throw new Error('Twilio Voice JS SDK failed to load.');
+      }
+      const tokenRes = await fetch('/api/voice-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode }),
+      });
+      const tokenData = await tokenRes.json();
+      if (!tokenRes.ok) {
+        throw new Error(tokenData.detail || 'Could not obtain Twilio browser voice token.');
+      }
+
+      if (!state.twilioDevice) {
+        const device = new Twilio.Device(tokenData.token, { logLevel: 1 });
+        device.on('incoming', (call) => showIncomingWebrtcCall(call));
+        device.on('error', (err) => {
+          const feedback = document.getElementById('trigger-feedback');
+          feedback.textContent = `Browser voice device error: ${err.message || err}`;
+          feedback.style.color = 'var(--frozen-ink)';
+        });
+        state.twilioDevice = device;
+      } else {
+        state.twilioDevice.updateToken(tokenData.token);
+      }
+
+      if (state.twilioDevice.state !== 'registered') {
+        await state.twilioDevice.register();
+      }
+      return state.twilioDevice;
+    }
+
+    document.getElementById('mode-pstn-btn').addEventListener('click', () => setCallMode('pstn'));
+    document.getElementById('mode-browser-btn').addEventListener('click', () => setCallMode('browser'));
+
+    document.getElementById('webrtc-answer-btn').addEventListener('click', () => {
+      if (state.activeWebrtcCall) {
+        state.activeWebrtcCall.accept();
+      }
+    });
+
+    document.getElementById('webrtc-hangup-btn').addEventListener('click', () => {
+      if (!state.activeWebrtcCall) {
+        resetWebrtcPanel();
+        return;
+      }
+      if (state.activeWebrtcCall.status() === 'pending') {
+        state.activeWebrtcCall.reject();
+      } else {
+        state.activeWebrtcCall.disconnect();
+      }
+      resetWebrtcPanel();
+    });
+
+    document.querySelectorAll('.dtmf-key-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const digit = btn.dataset.digit;
+        if (state.activeWebrtcCall && digit) {
+          state.activeWebrtcCall.sendDigits(digit);
+          document.getElementById('webrtc-dtmf-echo').textContent = `DTMF ${digit}`;
+        }
+      });
+    });
+
     document.getElementById('trigger-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const feedback = document.getElementById('trigger-feedback');
       const phone = document.getElementById('phone-input').value.trim();
       const passcode = document.getElementById('passcode-input').value.trim();
-      feedback.textContent = 'Placing verification call...';
+      feedback.textContent = state.callMode === 'browser'
+        ? 'Registering Browser Line & ringing Twilio WebRTC...'
+        : 'Placing verification call...';
       feedback.style.color = 'var(--ink-secondary)';
 
       try {
-        const res = await fetch('/voice/outbound', {
+        if (state.callMode === 'browser') {
+          await ensureTwilioDeviceRegistered(passcode);
+        }
+        const res = await fetch('/api/calls/outbound', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             payout_id: state.selectedId,
             phone_number: phone,
             passcode: passcode,
+            mode: state.callMode,
           }),
         });
         const data = await res.json();
@@ -1419,12 +1706,16 @@
           feedback.style.color = 'var(--frozen-ink)';
           return;
         }
-        feedback.textContent = data.call.dry_run
-          ? 'Dry-run call staged — run scripts/simulate_call.py.'
-          : `Call placed (${data.call.call_sid})`;
+        if (data.call.dry_run) {
+          feedback.textContent = 'Dry-run call staged — run scripts/simulate_call.py.';
+        } else if (state.callMode === 'browser') {
+          feedback.textContent = `Ringing Browser Line (${data.call.call_sid}) — click Answer Call below.`;
+        } else {
+          feedback.textContent = `Call placed (${data.call.call_sid})`;
+        }
         feedback.style.color = 'var(--cleared-ink)';
       } catch (err) {
-        feedback.textContent = 'Network error starting call.';
+        feedback.textContent = err.message || 'Network error starting call.';
         feedback.style.color = 'var(--frozen-ink)';
       }
     });

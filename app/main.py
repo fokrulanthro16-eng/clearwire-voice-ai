@@ -23,18 +23,26 @@ from app.relay_engine import DashboardHub, RelayEngine
 from app.twilio_client import (
     build_inbound_twiml,
     build_outbound_twiml,
+    mint_voice_access_token_async,
     place_outbound_call_async,
     verify_twilio_signature,
 )
 from app.verifier import TERMINAL_STATES, VerificationEngine
 
 E164_RE = re.compile(r"^\+[1-9]\d{6,14}$")
+BROWSER_VOICE_IDENTITY = "clearwire_demo_vendor"
 
 
 class TriggerCallRequest(BaseModel):
     payout_id: str
-    phone_number: str
+    phone_number: str = ""
     passcode: str
+    mode: str = "pstn"
+
+
+class VoiceTokenRequest(BaseModel):
+    passcode: str
+    identity: str = BROWSER_VOICE_IDENTITY
 
 
 def _build_twilio_validation_url(request: Request, settings: Settings) -> str:
@@ -64,6 +72,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     verifier = VerificationEngine(settings.DATABASE_PATH, max_pin_attempts=settings.MAX_PIN_ATTEMPTS)
     relay_engine = RelayEngine(settings=settings, verifier=verifier, hub=hub)
     call_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+    voice_api_key_cache: dict[str, str] = {}
 
     static_dir = Path(__file__).resolve().parent.parent / "static"
 
@@ -82,10 +91,15 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     app.state.verifier = verifier
     app.state.relay_engine = relay_engine
     app.state.rate_buckets = call_rate_buckets
+    app.state.voice_api_key_cache = voice_api_key_cache
 
     @app.get("/")
     async def serve_console() -> FileResponse:
         return FileResponse(static_dir / "index.html")
+
+    @app.get("/twilio.min.js")
+    async def serve_twilio_sdk() -> FileResponse:
+        return FileResponse(static_dir / "twilio.min.js", media_type="application/javascript")
 
     @app.api_route("/health", methods=["GET", "HEAD"])
     async def health() -> dict[str, Any]:
@@ -119,13 +133,41 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         await hub.broadcast(payload)
         return {"ok": True, "payouts": payouts}
 
+    @app.post("/api/voice-token")
+    async def create_voice_token(body: VoiceTokenRequest) -> dict[str, Any]:
+        if body.passcode.strip() != settings.JUDGE_PASSCODE:
+            raise HTTPException(status_code=403, detail="Invalid judge passcode.")
+
+        token_res = await mint_voice_access_token_async(
+            settings,
+            identity=body.identity or BROWSER_VOICE_IDENTITY,
+            key_cache=voice_api_key_cache,
+        )
+        if not token_res.get("ok"):
+            raise HTTPException(
+                status_code=token_res.get("status_code", 502),
+                detail=token_res.get("error", "Failed to mint Twilio voice token."),
+            )
+        return {
+            "ok": True,
+            "token": token_res["token"],
+            "identity": token_res["identity"],
+            "auto_provisioned": token_res["auto_provisioned"],
+        }
+
     async def _trigger_outbound_call(body: TriggerCallRequest, request: Request) -> dict[str, Any]:
         if body.passcode.strip() != settings.JUDGE_PASSCODE:
             raise HTTPException(status_code=403, detail="Invalid judge passcode.")
 
-        phone = body.phone_number.strip()
-        if not E164_RE.match(phone):
-            raise HTTPException(status_code=422, detail="Phone number must be in E.164 format, e.g. +14155550199.")
+        mode = (body.mode or "pstn").strip().lower()
+        raw_phone = (body.phone_number or "").strip()
+        is_browser_target = mode == "browser" or raw_phone.lower() == f"client:{BROWSER_VOICE_IDENTITY}"
+        if is_browser_target:
+            target = f"client:{BROWSER_VOICE_IDENTITY}"
+        else:
+            if not E164_RE.match(raw_phone):
+                raise HTTPException(status_code=422, detail="Phone number must be in E.164 format, e.g. +14155550199.")
+            target = raw_phone
 
         payout = get_payout(settings.DATABASE_PATH, body.payout_id)
         if not payout:
@@ -145,24 +187,24 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             )
         bucket.append(now)
 
-        call_res = await place_outbound_call_async(payout, phone, settings)
+        call_res = await place_outbound_call_async(payout, target, settings)
         if not call_res.get("ok"):
             raise HTTPException(
                 status_code=call_res.get("status_code", 502),
                 detail=call_res.get("error", "Failed to start call."),
             )
 
-        verifier.start_call(payout["id"], call_res["call_sid"], caller_phone=phone)
+        verifier.start_call(payout["id"], call_res["call_sid"], caller_phone=target)
         updated = get_payout(settings.DATABASE_PATH, payout["id"])
         await hub.broadcast({"type": "payout_update", "payout": updated})
         await relay_engine._broadcast_event(
             payout["id"],
             "CALL",
             (
-                f"Dry-run outbound call staged for {phone} ({call_res['call_sid']}). "
+                f"Dry-run outbound call staged for {target} ({call_res['call_sid']}). "
                 "Run scripts/simulate_call.py to interact locally."
                 if call_res.get("dry_run")
-                else f"Outbound Twilio call placed to {phone} ({call_res['call_sid']})."
+                else f"Outbound Twilio call placed to {target} ({call_res['call_sid']})."
             ),
             call_sid=call_res["call_sid"],
         )
@@ -170,6 +212,10 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     @app.post("/voice/outbound")
     async def voice_outbound_trigger(body: TriggerCallRequest, request: Request) -> dict[str, Any]:
+        return await _trigger_outbound_call(body, request)
+
+    @app.post("/api/calls/outbound")
+    async def api_calls_outbound(body: TriggerCallRequest, request: Request) -> dict[str, Any]:
         return await _trigger_outbound_call(body, request)
 
     @app.post("/api/calls/trigger")

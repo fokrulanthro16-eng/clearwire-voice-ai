@@ -6,6 +6,8 @@ from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
 from twilio.base.exceptions import TwilioRestException
+from twilio.jwt.access_token import AccessToken
+from twilio.jwt.access_token.grants import VoiceGrant
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
@@ -221,6 +223,16 @@ def send_sms_receipt(payout: dict[str, Any], to_phone: str, settings: Settings) 
             "to": target or "LOCAL_SIM",
         }
 
+    if target.lower().startswith("client:"):
+        logger.info("WebRTC browser session receipt logged | to=%s | body=%s", target, body)
+        return {
+            "ok": True,
+            "dry_run": False,
+            "sms_status": "BROWSER_SESSION_LOGGED",
+            "sms_body": body,
+            "to": target,
+        }
+
     if is_same_phone(target, settings.TWILIO_PHONE_NUMBER):
         logger.warning("Blocked SMS receipt because recipient matches Twilio sender number: %s", target)
         return {
@@ -270,3 +282,76 @@ async def send_sms_receipt_async(
 ) -> dict[str, Any]:
     """Run Twilio SMS receipt dispatch off the async event loop."""
     return await asyncio.to_thread(send_sms_receipt, payout, to_phone, settings)
+
+
+def mint_voice_access_token(
+    settings: Settings,
+    identity: str = "clearwire_demo_vendor",
+    key_cache: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Mint a Twilio Voice AccessToken with incoming_allow=True, reusing or provisioning an API key."""
+    account_sid = (settings.TWILIO_ACCOUNT_SID or "").strip()
+    if not account_sid:
+        return {"ok": False, "error": "TWILIO_ACCOUNT_SID is not configured.", "status_code": 400}
+
+    key_sid = (settings.TWILIO_API_KEY_SID or "").strip()
+    key_secret = (settings.TWILIO_API_KEY_SECRET or "").strip()
+    auto_provisioned = False
+
+    if (not key_sid or not key_secret) and key_cache is not None:
+        key_sid = (key_cache.get("sid") or "").strip()
+        key_secret = (key_cache.get("secret") or "").strip()
+
+    if not key_sid or not key_secret:
+        auth_token = (settings.TWILIO_AUTH_TOKEN or "").strip()
+        if not auth_token:
+            return {
+                "ok": False,
+                "error": "TWILIO_API_KEY_SID/SECRET or TWILIO_AUTH_TOKEN is required to mint a voice token.",
+                "status_code": 400,
+            }
+        try:
+            client = Client(account_sid, auth_token)
+            key = client.new_keys.create(friendly_name="ClearWire Voice WebRTC")
+            key_sid = key.sid
+            key_secret = key.secret
+            auto_provisioned = True
+            if key_cache is not None:
+                key_cache["sid"] = key_sid
+                key_cache["secret"] = key_secret
+            logger.info(
+                "Auto-provisioned Twilio API Key %s; set TWILIO_API_KEY_SID and TWILIO_API_KEY_SECRET in env to persist across restarts.",
+                key_sid,
+            )
+        except Exception as exc:
+            logger.warning("Twilio API key provisioning failed: %s", exc)
+            status_code = 400 if isinstance(exc, TwilioRestException) and exc.status in (400, 401, 403, 404) else 502
+            return {
+                "ok": False,
+                "error": _format_twilio_error("API key provisioning", exc),
+                "status_code": status_code,
+            }
+
+    clean_identity = re.sub(r"[^A-Za-z0-9_]", "_", (identity or "clearwire_demo_vendor").strip()) or "clearwire_demo_vendor"
+    token = AccessToken(account_sid, key_sid, key_secret, identity=clean_identity, ttl=3600)
+    token.add_grant(VoiceGrant(incoming_allow=True))
+    jwt_token = token.to_jwt()
+    if isinstance(jwt_token, bytes):
+        jwt_token = jwt_token.decode("utf-8")
+
+    return {
+        "ok": True,
+        "token": jwt_token,
+        "identity": clean_identity,
+        "api_key_sid": key_sid,
+        "auto_provisioned": auto_provisioned,
+    }
+
+
+async def mint_voice_access_token_async(
+    settings: Settings,
+    identity: str = "clearwire_demo_vendor",
+    key_cache: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Mint a Twilio Voice AccessToken off the async event loop."""
+    return await asyncio.to_thread(mint_voice_access_token, settings, identity, key_cache)

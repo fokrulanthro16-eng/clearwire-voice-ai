@@ -25,6 +25,10 @@ services:
         value: "+14015861535"
       - key: TWILIO_MESSAGING_SERVICE_SID
         sync: false
+      - key: TWILIO_API_KEY_SID
+        sync: false
+      - key: TWILIO_API_KEY_SECRET
+        sync: false
       - key: DRY_RUN_TWILIO
         value: "false"
       - key: VALIDATE_TWILIO_SIGNATURE

@@ -1157,3 +1157,132 @@ def test_spoken_pin_fallback_noise_filtering_and_crisp_pacing(client: TestClient
     frozen = get_payout(db_path, "INV-8842")
     assert frozen["status"] == "FROZEN"
     assert frozen["decision_reason"] == "PIN_MISMATCH"
+
+
+def test_webrtc_voice_token_browser_outbound_and_ui_controls(tmp_path: Path):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+    import jwt
+
+    db_path = str(tmp_path / "webrtc.db")
+    settings = Settings(
+        DATABASE_PATH=db_path,
+        PUBLIC_BASE_URL="https://clearwire-prod.onrender.com",
+        GEMINI_API_KEY="",
+        TWILIO_ACCOUNT_SID="AC_TEST_WEBRTC_SID",
+        TWILIO_AUTH_TOKEN="test_webrtc_auth_token_123456",
+        TWILIO_PHONE_NUMBER="+14015861535",
+        DRY_RUN_TWILIO=False,
+        VALIDATE_TWILIO_SIGNATURE=False,
+    )
+    app = create_app(custom_settings=settings)
+
+    with TestClient(app) as live_client:
+        # 1. Serve Twilio Voice SDK bundle & UI toggle + Answer Call + DTMF keypad controls
+        sdk_resp = live_client.get("/twilio.min.js")
+        assert sdk_resp.status_code == 200
+        assert b"Device" in sdk_resp.content
+
+        ui_html = live_client.get("/").text
+        assert "Phone (PSTN)" in ui_html
+        assert "Browser Line (Twilio WebRTC)" in ui_html
+        assert "Answer Call" in ui_html
+        assert "sendDigits" in ui_html
+
+        # 2. /api/voice-token rejects wrong Judge Passcode
+        bad_tok = live_client.post("/api/voice-token", json={"passcode": "0000"})
+        assert bad_tok.status_code == 403
+
+        # 3. Auto-provisions API Key once and reuses it cleanly across token requests
+        test_secret = "webrtc_test_api_key_secret_at_least_32_bytes_long"
+        mock_client = MagicMock()
+        mock_client.new_keys.create.return_value = SimpleNamespace(sid="SK_TEST_WEBRTC_KEY", secret=test_secret)
+        mock_client.calls.create.return_value = SimpleNamespace(sid="CA_WEBRTC_CLIENT_1")
+
+        with patch("app.twilio_client.Client", return_value=mock_client):
+            tok1 = live_client.post("/api/voice-token", json={"passcode": "2027"})
+            tok2 = live_client.post("/api/voice-token", json={"passcode": "2027"})
+            assert tok1.status_code == 200
+            assert tok2.status_code == 200
+            assert tok1.json()["auto_provisioned"] is True
+            assert tok2.json()["auto_provisioned"] is False
+            assert mock_client.new_keys.create.call_count == 1
+
+            decoded = jwt.decode(tok1.json()["token"], test_secret, algorithms=["HS256"])
+            assert decoded["iss"] == "SK_TEST_WEBRTC_KEY"
+            assert decoded["sub"] == "AC_TEST_WEBRTC_SID"
+            assert decoded["grants"]["identity"] == "clearwire_demo_vendor"
+            assert decoded["grants"]["voice"]["incoming"]["allow"] is True
+
+            # 4. POST /api/calls/outbound in browser mode calls client:clearwire_demo_vendor
+            browser_call = live_client.post(
+                "/api/calls/outbound",
+                json={"payout_id": "INV-8841", "mode": "browser", "passcode": "2027"},
+            )
+            assert browser_call.status_code == 200
+            assert browser_call.json()["call"]["to"] == "client:clearwire_demo_vendor"
+            assert mock_client.calls.create.call_args.kwargs["to"] == "client:clearwire_demo_vendor"
+            assert mock_client.calls.create.call_args.kwargs["from_"] == "+14015861535"
+            assert mock_client.calls.create.call_args.kwargs["url"] == "https://clearwire-prod.onrender.com/voice/outbound/INV-8841"
+
+            # ConversationRelay session for client:clearwire_demo_vendor verifies PIN + bank & logs receipt cleanly
+            with live_client.websocket_connect("/ws/relay") as ws:
+                ws.send_json(
+                    {
+                        "type": "setup",
+                        "callSid": "CA_WEBRTC_CLIENT_1",
+                        "from": "+14015861535",
+                        "to": "client:clearwire_demo_vendor",
+                        "customParameters": {"payout_id": "INV-8841", "direction": "outbound"},
+                    }
+                )
+                for d in "4821":
+                    ws.send_json({"type": "dtmf", "digit": d})
+                while True:
+                    if ws.receive_json().get("last"):
+                        break
+                ws.send_json({"type": "prompt", "voicePrompt": "7392", "last": True})
+                end_seen = False
+                for _ in range(20):
+                    if ws.receive_json().get("type") == "end":
+                        end_seen = True
+                        break
+                assert end_seen
+
+            approved = get_payout(db_path, "INV-8841")
+            assert approved["status"] == "APPROVED"
+            assert approved["sms_status"] == "BROWSER_SESSION_LOGGED"
+            assert len(approved["receipt_code"]) == 16
+
+            # 5. Existing PSTN E.164 flow stays intact on /api/calls/outbound
+            bad_pstn = live_client.post(
+                "/api/calls/outbound",
+                json={"payout_id": "INV-8842", "mode": "pstn", "phone_number": "not-e164", "passcode": "2027"},
+            )
+            assert bad_pstn.status_code == 422
+            ok_pstn = live_client.post(
+                "/api/calls/outbound",
+                json={"payout_id": "INV-8842", "mode": "pstn", "phone_number": "+14155550199", "passcode": "2027"},
+            )
+            assert ok_pstn.status_code == 200
+            assert mock_client.calls.create.call_args.kwargs["to"] == "+14155550199"
+
+    # 6. Pre-configured TWILIO_API_KEY_SID / TWILIO_API_KEY_SECRET skips REST provisioning
+    env_key_settings = Settings(
+        DATABASE_PATH=str(tmp_path / "webrtc_env.db"),
+        TWILIO_ACCOUNT_SID="AC_ENV_SID",
+        TWILIO_API_KEY_SID="SK_ENV_SID",
+        TWILIO_API_KEY_SECRET="env_webrtc_secret_key_over_32_bytes_long",
+    )
+    app_env = create_app(custom_settings=env_key_settings)
+    with TestClient(app_env) as env_client:
+        tok_env = env_client.post("/api/voice-token", json={"passcode": "2027"})
+        assert tok_env.status_code == 200
+        assert tok_env.json()["auto_provisioned"] is False
+        decoded_env = jwt.decode(
+            tok_env.json()["token"],
+            "env_webrtc_secret_key_over_32_bytes_long",
+            algorithms=["HS256"],
+        )
+        assert decoded_env["iss"] == "SK_ENV_SID"
+        assert decoded_env["grants"]["identity"] == "clearwire_demo_vendor"
