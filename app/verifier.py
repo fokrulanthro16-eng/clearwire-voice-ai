@@ -86,10 +86,9 @@ def _extract_spoken_4_digits(
     ) and not re.search(r"\b(?:pin|code|passcode)\b", cleaned):
         return None
 
-    # Remove known invoice IDs, PO numbers, due dates, and payout amounts before scanning digits.
+    # Remove known invoice IDs, PO numbers, due dates, and the payout's own amount (not caller digits like "$73.92").
     cleaned = re.sub(r"\binv[-\s]*\d{4}\b", " ", cleaned)
     cleaned = re.sub(r"\bpo[-\s]*\d{4}\b", " ", cleaned)
-    cleaned = re.sub(r"\$[\d,]+(?:\.\d{2})?", " ", cleaned)
     if payout:
         inv_digits = re.sub(r"\D", "", payout.get("id", ""))
         if inv_digits:
@@ -100,11 +99,17 @@ def _extract_spoken_4_digits(
         due_year = (payout.get("due_date") or "").split("-")[0]
         if len(due_year) == 4 and due_year.isdigit():
             cleaned = re.sub(rf"\b{re.escape(due_year)}\b", " ", cleaned)
+        amt_display = (payout.get("amount_display") or "").lower().strip()
+        if amt_display:
+            cleaned = cleaned.replace(amt_display, " ")
         amt_int = str((payout.get("amount_cents") or 0) // 100)
         if amt_int and amt_int != "0":
-            cleaned = re.sub(rf"\b{re.escape(amt_int)}\b", " ", cleaned)
+            cleaned = re.sub(rf"\$?\b{re.escape(amt_int)}(?:\.00)?\b", " ", cleaned)
             amt_comma = f"{int(amt_int):,}"
-            cleaned = cleaned.replace(amt_comma, " ")
+            cleaned = re.sub(rf"\$?\b{re.escape(amt_comma)}(?:\.00)?\b", " ", cleaned)
+    # Also strip large currency values (>=5 integer digits, e.g. "$18,500") when payout context is absent.
+    cleaned = re.sub(r"\$\d{1,3}(?:,\d{3})+(?:\.\d{2})?\b", lambda m: " " if len(re.sub(r"\D", "", m.group(0).split(".")[0])) >= 5 else m.group(0), cleaned)
+    cleaned = re.sub(r"\$\d{5,}(?:\.\d{2})?\b", " ", cleaned)
 
     # Remove descriptive phrases like "last four" or "four-digit" so "four" is not read as "4".
     cleaned = re.sub(r"\blast\s+(?:four|4)\b", " ", cleaned)
@@ -268,7 +273,7 @@ class VerificationEngine:
         }
 
     def submit_dtmf_digit(self, payout_id: str, digit: str, call_sid: str = "") -> dict[str, Any]:
-        """Accumulate a single DTMF keypress and evaluate at 4 digits or '#'."""
+        """Accumulate DTMF keypresses for PIN (COLLECTING_PIN) or bank last-4 fallback (VERIFYING_BANK)."""
         payout = get_payout(self.db_path, payout_id)
         if not payout:
             return {"ok": False, "error": "PAYOUT_NOT_FOUND"}
@@ -278,13 +283,15 @@ class VerificationEngine:
         if payout["status"] in {"PENDING", "CALLING"}:
             payout = self.begin_pin_collection(payout_id, call_sid)["payout"]
 
-        key = self._buffer_key(payout_id, call_sid or payout.get("call_sid") or "")
-        if payout["status"] != "COLLECTING_PIN":
+        if payout["status"] not in {"COLLECTING_PIN", "VERIFYING_BANK"}:
             if digit in {"#", "*"} or (len((digit or "").strip()) == 1):
                 return {"ok": True, "ignored": True, "evaluated": False, "payout": payout}
             return {"ok": False, "error": "NOT_COLLECTING_PIN", "payout": payout}
 
+        is_bank_stage = payout["status"] == "VERIFYING_BANK"
+        key = self._buffer_key(payout_id, call_sid or payout.get("call_sid") or "")
         clean_digit = (digit or "").strip()
+
         if clean_digit == "*":
             self._dtmf_buffers[key] = ""
             return {
@@ -299,6 +306,11 @@ class VerificationEngine:
             entered = self._dtmf_buffers.pop(key, "")
             if not entered:
                 return {"ok": True, "ignored": True, "evaluated": False, "payout": payout}
+            if is_bank_stage:
+                res = self.submit_bank_last4(payout_id, entered, call_sid=call_sid)
+                res["evaluated"] = True
+                res["bank_check"] = True
+                return res
             return self.evaluate_pin(payout_id, entered, call_sid=call_sid)
 
         if len(clean_digit) == 1 and clean_digit.isdigit():
@@ -306,6 +318,11 @@ class VerificationEngine:
             self._dtmf_buffers[key] = buf
             if len(buf) >= 4:
                 self._dtmf_buffers.pop(key, None)
+                if is_bank_stage:
+                    res = self.submit_bank_last4(payout_id, buf[:4], call_sid=call_sid)
+                    res["evaluated"] = True
+                    res["bank_check"] = True
+                    return res
                 return self.evaluate_pin(payout_id, buf[:4], call_sid=call_sid)
             return {
                 "ok": True,

@@ -1311,3 +1311,80 @@ def test_webrtc_voice_token_browser_outbound_and_ui_controls(tmp_path: Path):
         )
         assert decoded_env["iss"] == "SK_ENV_SID"
         assert decoded_env["grants"]["identity"] == "clearwire_demo_vendor"
+
+
+def test_currency_formatted_bank_stt_and_dtmf_bank_fallback(client: TestClient):
+    from app.verifier import extract_spoken_bank_last4
+
+    db_path = client.app.state.settings.DATABASE_PATH
+    inv1 = get_payout(db_path, "INV-8841")
+    inv2 = get_payout(db_path, "INV-8842")
+    inv3 = get_payout(db_path, "INV-8843")
+
+    # Currency/decimal/grouped STT formatting extracts bank last-4 while still ignoring invoice amounts & IDs
+    assert extract_spoken_bank_last4("$73.92.", inv1) == "7392"
+    assert extract_spoken_bank_last4("73.92", inv1) == "7392"
+    assert extract_spoken_bank_last4("7, 3, 9, 2", inv1) == "7392"
+    assert extract_spoken_bank_last4("For INV-8841 $18,500.00 it's $73.92.", inv1) == "7392"
+    assert extract_spoken_bank_last4("For $9,250.00 end is $30.18", inv2) == "3018"
+    assert extract_spoken_bank_last4("Account 8415 for $24,000.00", inv3) == "8415"
+
+    # 1. Live WebSocket approval when STT transcribes spoken "7 3 9 2" as "$73.92."
+    with client.websocket_connect("/ws/relay") as ws:
+        ws.send_json(
+            {
+                "type": "setup",
+                "callSid": "CA_CURRENCY_STT_1",
+                "from": "+14015861535",
+                "to": "client:clearwire_demo_vendor",
+                "customParameters": {"payout_id": "INV-8841", "direction": "outbound"},
+            }
+        )
+        for d in "4821":
+            ws.send_json({"type": "dtmf", "digit": d})
+        while True:
+            if ws.receive_json().get("last"):
+                break
+
+        ws.send_json({"type": "prompt", "voicePrompt": "$73.92.", "last": True})
+        end_seen = False
+        for _ in range(20):
+            if ws.receive_json().get("type") == "end":
+                end_seen = True
+                break
+        assert end_seen
+
+    p1 = get_payout(db_path, "INV-8841")
+    assert p1["status"] == "APPROVED"
+    assert p1["decision_reason"] == "VERIFIED"
+
+    # 2. DTMF keypad 4-digit fallback during VERIFYING_BANK on INV-8842
+    with client.websocket_connect("/ws/relay") as ws:
+        ws.send_json(
+            {
+                "type": "setup",
+                "callSid": "CA_DTMF_BANK_FALLBACK",
+                "from": "+14015861535",
+                "to": "client:clearwire_demo_vendor",
+                "customParameters": {"payout_id": "INV-8842", "direction": "outbound"},
+            }
+        )
+        for d in "6104":
+            ws.send_json({"type": "dtmf", "digit": d})
+        while True:
+            if ws.receive_json().get("last"):
+                break
+
+        # Keypad fallback for bank last-4 (3018) resolves immediately
+        for d in "3018":
+            ws.send_json({"type": "dtmf", "digit": d})
+        end_seen = False
+        for _ in range(20):
+            if ws.receive_json().get("type") == "end":
+                end_seen = True
+                break
+        assert end_seen
+
+    p2 = get_payout(db_path, "INV-8842")
+    assert p2["status"] == "APPROVED"
+    assert p2["decision_reason"] == "VERIFIED"

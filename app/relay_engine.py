@@ -361,7 +361,7 @@ class RelayEngine:
 
         end_call = False
         if result.get("pin_ok"):
-            reply = "PIN confirmed, now please say the last four digits of your bank account."
+            reply = "PIN confirmed, say or enter the last four digits of your bank account."
         elif result.get("resolved"):
             payout = result["payout"]
             await self._finalize_sms_and_broadcast(session, payout)
@@ -381,6 +381,37 @@ class RelayEngine:
         else:
             await coro
 
+    async def _finalize_bank_check_response(
+        self,
+        session: CallSession,
+        res: dict[str, Any],
+        turn_start: float,
+        *,
+        stream_async: bool = False,
+    ) -> None:
+        """Emit bank check outcome, dispatch receipt, and speak crisp final confirmation."""
+        await self._emit_verifier_events(res.get("events"))
+        if not res.get("resolved"):
+            return
+        updated = await self._finalize_sms_and_broadcast(session, res["payout"])
+        if updated["status"] == "APPROVED":
+            reply = (
+                f"Confirmed, {updated['id']} is approved with receipt "
+                f"{updated['receipt_code']} sent by text."
+            )
+        else:
+            reply = f"Those bank digits don't match, so {updated['id']} is frozen and receipt sent."
+        coro = self._stream_text_chunks(
+            session,
+            self._split_into_phrases(reply),
+            turn_start,
+            end_call=True,
+        )
+        if stream_async:
+            session.active_task = asyncio.create_task(coro)
+        else:
+            await coro
+
     async def _handle_dtmf(self, session: CallSession, msg: dict[str, Any]) -> None:
         digit = str(msg.get("digit", "")).strip()
         if not session.payout_id or not digit:
@@ -391,11 +422,11 @@ class RelayEngine:
         if result.get("ignored"):
             return
 
-        # Cancel stale speech on accepted keypad input in COLLECTING_PIN so digits are never talked over.
+        # Cancel stale speech on accepted keypad input so digits are never talked over.
         await self._cancel_active_task(session)
 
         if not result.get("evaluated"):
-            if "masked" in result:
+            if "masked" in result and not result["payout"].get("pin_ok"):
                 await self.hub.broadcast(
                     {
                         "type": "dtmf_progress",
@@ -405,6 +436,15 @@ class RelayEngine:
                         "masked": result["masked"],
                     }
                 )
+            return
+
+        if result.get("bank_check"):
+            await self._finalize_bank_check_response(
+                session,
+                result,
+                turn_start,
+                stream_async=True,
+            )
             return
 
         await self._handle_pin_evaluation_result(
@@ -565,32 +605,20 @@ class RelayEngine:
                     )
                     return
 
-            # Fast deterministic extraction for unambiguous 4-digit or spoken bank suffix in VERIFYING_BANK.
+            # Fast deterministic extraction for unambiguous 4-digit, currency-formatted, or spoken bank suffix.
             if payout["status"] == "VERIFYING_BANK":
                 candidate = extract_spoken_bank_last4(voice_prompt, payout=payout)
                 if candidate:
+                    self.verifier.clear_dtmf_buffer(session.payout_id, session.call_sid)
                     res = self.verifier.submit_bank_last4(
                         session.payout_id,
                         candidate,
                         call_sid=session.call_sid,
                     )
-                    await self._emit_verifier_events(res.get("events"))
                     if res.get("resolved"):
-                        updated = await self._finalize_sms_and_broadcast(session, res["payout"])
-                        if updated["status"] == "APPROVED":
-                            reply = (
-                                f"Confirmed, {updated['id']} is approved with receipt "
-                                f"{updated['receipt_code']} sent by text."
-                            )
-                        else:
-                            reply = f"Those bank digits don't match, so {updated['id']} is frozen and receipt sent."
-                        await self._stream_text_chunks(
-                            session,
-                            self._split_into_phrases(reply),
-                            turn_start,
-                            end_call=True,
-                        )
+                        await self._finalize_bank_check_response(session, res, turn_start, stream_async=False)
                         return
+                    await self._emit_verifier_events(res.get("events"))
 
             if self._genai_client is not None:
                 await self._respond_with_gemini(session, payout, voice_prompt, turn_start)
