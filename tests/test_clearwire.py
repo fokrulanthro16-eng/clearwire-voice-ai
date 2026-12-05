@@ -1052,10 +1052,11 @@ def test_spoken_pin_fallback_noise_filtering_and_crisp_pacing(client: TestClient
     assert extract_spoken_pin("My four-digit PIN is four eight two one", inv1) == "4821"
     assert extract_spoken_pin("Which invoice is due in 2026", inv1) is None
 
-    # TwiML enables interruptByDtmf + medium interruptSensitivity + crisp <= 15 word greeting
+    # TwiML avoids invalid interruptByDtmf (12200) and keeps interruptSensitivity + crisp <= 15 word greeting
     twiml_out = client.post("/twiml/outbound/INV-8841")
     relay_out = ET.fromstring(twiml_out.text).find("./Connect/ConversationRelay")
-    assert relay_out.attrib["interruptByDtmf"] == "true"
+    assert "interruptByDtmf" not in relay_out.attrib
+    assert relay_out.attrib["interruptible"] == "true"
     assert relay_out.attrib["interruptSensitivity"] == "medium"
     assert len(relay_out.attrib["welcomeGreeting"].split()) <= 15
 

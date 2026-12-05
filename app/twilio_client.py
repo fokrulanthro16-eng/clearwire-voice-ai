@@ -36,8 +36,8 @@ def build_outbound_twiml(payout: dict[str, Any], public_host: str) -> str:
         "<Response>\n"
         "  <Connect>\n"
         f"    <ConversationRelay url={quoteattr(relay_url)} "
-        'dtmfDetection="true" interruptByDtmf="true" '
-        'interruptible="true" welcomeGreetingInterruptible="true" interruptSensitivity="medium" '
+        'dtmfDetection="true" interruptible="true" welcomeGreetingInterruptible="true" '
+        'interruptSensitivity="medium" '
         f"welcomeGreeting={quoteattr(greeting)}>\n"
         f'      <Parameter name="payout_id" value={quoteattr(payout["id"])}/>\n'
         '      <Parameter name="direction" value="outbound"/>\n'
@@ -69,8 +69,8 @@ def build_inbound_twiml(payout: dict[str, Any] | None, public_host: str) -> str:
         "<Response>\n"
         "  <Connect>\n"
         f"    <ConversationRelay url={quoteattr(relay_url)} "
-        'dtmfDetection="true" interruptByDtmf="true" '
-        'interruptible="true" welcomeGreetingInterruptible="true" interruptSensitivity="medium" '
+        'dtmfDetection="true" interruptible="true" welcomeGreetingInterruptible="true" '
+        'interruptSensitivity="medium" '
         f"welcomeGreeting={quoteattr(greeting)}>\n"
         f"{param_xml}"
         "    </ConversationRelay>\n"
