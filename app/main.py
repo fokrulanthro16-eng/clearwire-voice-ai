@@ -129,6 +129,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     async def reset_demo() -> dict[str, Any]:
         payouts = reset_demo_db(settings.DATABASE_PATH)
         verifier._dtmf_buffers.clear()
+        call_rate_buckets.clear()
         payload = {"type": "full_state", "payouts": payouts, "events": []}
         await hub.broadcast(payload)
         return {"ok": True, "payouts": payouts}
@@ -176,14 +177,20 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=409, detail=f"Payout is already {payout['status']}.")
 
         client_ip = request.client.host if request.client else "local"
+        bucket_key = f"{'browser' if is_browser_target else 'pstn'}:{client_ip}"
+        hourly_limit = (
+            settings.BROWSER_RATE_LIMIT_CALLS_PER_HOUR
+            if is_browser_target
+            else settings.RATE_LIMIT_CALLS_PER_HOUR
+        )
         now = time.monotonic()
-        bucket = call_rate_buckets[client_ip]
+        bucket = call_rate_buckets[bucket_key]
         while bucket and now - bucket[0] > 3600:
             bucket.popleft()
-        if len(bucket) >= settings.RATE_LIMIT_CALLS_PER_HOUR:
+        if len(bucket) >= hourly_limit:
             raise HTTPException(
                 status_code=429,
-                detail=f"Rate limit reached ({settings.RATE_LIMIT_CALLS_PER_HOUR} outbound calls per hour).",
+                detail=f"Rate limit reached ({hourly_limit} outbound calls per hour).",
             )
         bucket.append(now)
 

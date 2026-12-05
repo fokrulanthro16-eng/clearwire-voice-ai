@@ -335,6 +335,31 @@ def test_health_passcode_guard_and_rate_limit(client: TestClient):
     )
     assert limited.status_code == 429
 
+    # Browser mode uses higher 20/hr quota even when PSTN bucket is saturated
+    for _ in range(20):
+        ok_browser = client.post(
+            "/api/calls/outbound",
+            json={"payout_id": "INV-8841", "mode": "browser", "passcode": "2027"},
+        )
+        assert ok_browser.status_code == 200
+
+    limited_browser = client.post(
+        "/api/calls/outbound",
+        json={"payout_id": "INV-8841", "mode": "browser", "passcode": "2027"},
+    )
+    assert limited_browser.status_code == 429
+
+    # Reset Demo clears rate-limit buckets immediately
+    assert client.post("/api/reset").status_code == 200
+    assert client.post(
+        "/voice/outbound",
+        json={"payout_id": "INV-8841", "phone_number": "+14155550199", "passcode": "2027"},
+    ).status_code == 200
+    assert client.post(
+        "/api/calls/outbound",
+        json={"payout_id": "INV-8841", "mode": "browser", "passcode": "2027"},
+    ).status_code == 200
+
 
 def test_mocked_live_twilio_outbound_call_and_signature_validation(tmp_path: Path):
     from types import SimpleNamespace

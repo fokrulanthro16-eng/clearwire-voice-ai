@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     ENFORCE_TWILIO_SIGNATURE: bool | None = None
     JUDGE_PASSCODE: str = "2027"
     RATE_LIMIT_CALLS_PER_HOUR: int = 3
+    BROWSER_RATE_LIMIT_CALLS_PER_HOUR: int = 20
     MAX_PIN_ATTEMPTS: int = 2
 
     model_config = SettingsConfigDict(
