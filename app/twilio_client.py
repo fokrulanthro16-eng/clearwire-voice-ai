@@ -237,11 +237,13 @@ def send_sms_receipt(payout: dict[str, Any], to_phone: str, settings: Settings) 
 
     try:
         client = Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
-        message = client.messages.create(
-            body=body,
-            from_=settings.TWILIO_PHONE_NUMBER,
-            to=target,
-        )
+        msg_service_sid = (settings.TWILIO_MESSAGING_SERVICE_SID or "").strip()
+        msg_kwargs: dict[str, Any] = {"body": body, "to": target}
+        if msg_service_sid:
+            msg_kwargs["messaging_service_sid"] = msg_service_sid
+        else:
+            msg_kwargs["from_"] = settings.TWILIO_PHONE_NUMBER
+        message = client.messages.create(**msg_kwargs)
         return {
             "ok": True,
             "dry_run": False,

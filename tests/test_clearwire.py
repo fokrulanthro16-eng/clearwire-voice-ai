@@ -886,3 +886,29 @@ def test_sms_recipient_resolution_outbound_and_inbound(tmp_path: Path):
             # Inbound SMS must go to caller (+8801711000222), NEVER +14015861535
             assert mock_client.messages.create.call_args.kwargs["to"] == "+8801711000222"
             assert mock_client.messages.create.call_args.kwargs["from_"] == "+14015861535"
+
+    # 3. Verify TWILIO_MESSAGING_SERVICE_SID uses messaging_service_sid instead of from_
+    mg_settings = Settings(
+        DATABASE_PATH=str(tmp_path / "sms_mg.db"),
+        PUBLIC_BASE_URL="https://clearwire-prod.onrender.com",
+        GEMINI_API_KEY="",
+        TWILIO_ACCOUNT_SID="AC_TEST_ACCOUNT_SID",
+        TWILIO_AUTH_TOKEN="test_sms_routing_token",
+        TWILIO_PHONE_NUMBER="+14015861535",
+        TWILIO_MESSAGING_SERVICE_SID="MG_TEST_SERVICE_SID_123",
+        DRY_RUN_TWILIO=False,
+        VALIDATE_TWILIO_SIGNATURE=False,
+    )
+    mg_mock_client = MagicMock()
+    mg_mock_client.messages.create.return_value = SimpleNamespace(sid="SM_MOCK_MG_1")
+    with patch("app.twilio_client.Client", return_value=mg_mock_client):
+        mg_res = send_sms_receipt(
+            {"id": "INV-8841", "vendor_name": "Northstar", "amount_display": "$18,500.00", "status": "APPROVED"},
+            "+8801711000111",
+            mg_settings,
+        )
+    assert mg_res["ok"] is True
+    assert mg_res["sms_status"] == "SENT (SM_MOCK_MG_1)"
+    assert mg_mock_client.messages.create.call_args.kwargs["messaging_service_sid"] == "MG_TEST_SERVICE_SID_123"
+    assert "from_" not in mg_mock_client.messages.create.call_args.kwargs
+    assert mg_mock_client.messages.create.call_args.kwargs["to"] == "+8801711000111"

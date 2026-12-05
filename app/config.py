@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     TWILIO_ACCOUNT_SID: str = ""
     TWILIO_AUTH_TOKEN: str = ""
     TWILIO_PHONE_NUMBER: str = "+14015861535"
+    TWILIO_MESSAGING_SERVICE_SID: str = ""
 
     DRY_RUN_TWILIO: bool = True
     VALIDATE_TWILIO_SIGNATURE: bool = False
