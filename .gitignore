@@ -14,6 +14,14 @@ venv/
 *.db-wal
 *.sqlite3
 
+# Media recordings & local temp files
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.log
+tmp/
+
 # OS & editor
 .DS_Store
 Thumbs.db
